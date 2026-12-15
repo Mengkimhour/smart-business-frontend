@@ -4,7 +4,7 @@ import { Eye, EyeOff, Mail, Lock, CheckCircle2, ArrowRight } from "lucide-react"
 import { useI18n } from "../../i18n/index.jsx";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { useSettings } from "../../context/SettingsContext.jsx";
-import { errorKey, USE_MOCK } from "../../services/api.js";
+import { errorKey, USE_MOCK, API_URL } from "../../services/api.js";
 import { Button, Field, Input, Checkbox, Alert, useToast } from "../../components/ui/index.js";
 import { LanguageSwitcher, ThemeToggle } from "../../components/layout/Navbar.jsx";
 import { BrandMark } from "../../components/layout/Brand.jsx";
@@ -33,6 +33,7 @@ export default function LoginPage() {
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState(null);
   const [loading, setLoading] = useState(false);
+const [redirecting, setRedirecting] = useState(false);
   const from = location.state?.from?.pathname || "/";
 
   if (isAuthenticated) return <Navigate to={from} replace />;
@@ -145,6 +146,27 @@ export default function LoginPage() {
                   {loading ? t("auth.signingIn") : t("auth.signIn")}
                 </Button>
               </form>
+              {!USE_MOCK && (
+                <div className="mt-5">
+                  <div className="relative my-4 text-center text-xs text-fg-muted">
+                    <span className="bg-surface px-2">OR</span>
+                    <div className="absolute inset-x-0 top-1/2 -z-10 border-t border-border" />
+                  </div>
+                  <Button
+                    type="button"
+                    size="lg"
+                    fullWidth
+                    variant="outline"
+                    disabled={redirecting}
+                    onClick={() => {
+                      setRedirecting(true);
+                      window.location.href = `${API_URL}/auth/google/redirect`;
+                    }}
+                  >
+                    {redirecting ? "Redirecting..." : "Continue with Google"}
+                  </Button>
+                </div>
+              )}
             </div>
 
             {USE_MOCK && (

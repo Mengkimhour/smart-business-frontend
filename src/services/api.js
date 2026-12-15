@@ -895,6 +895,8 @@ const httpApi = {
     return true;
   },
   register: (payload) => http.post("/auth/register", payload),
+  googleExchange: (payload) => http.post("/auth/google/exchange", payload),
+  completeGoogleRegistration: (payload) => http.post("/auth/google/complete-registration", payload),
   forgotPassword: (payload) => http.post("/auth/forgot-password", payload),
   resetPassword: (payload) => http.post("/auth/reset-password", payload),
   changePassword: (payload) => http.post("/auth/change-password", payload),

@@ -17,7 +17,7 @@ function isSuperAdmin(user) {
   return false;
 }
 
-function normalizeUser(raw) {
+export function normalizeUser(raw) {
   if (!raw) return raw;
   const perms = Array.isArray(raw.permissions) ? raw.permissions : [];
   return { ...raw, permissions: perms };
