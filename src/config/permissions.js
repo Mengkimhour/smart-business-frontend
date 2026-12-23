@@ -14,7 +14,7 @@ export const PERMISSION_GROUPS = [
   { key: "sales", abilities: ["view", "create"] },
   { key: "orders", abilities: ["view", "update", "delete", "approve"] },
   { key: "purchases", abilities: ["view", "create", "update", "delete", "approve"] },
-  { key: "inventory", abilities: ["view", "adjust"] },
+  { key: "inventory", abilities: ["view", "adjust", "transfer"] },
   { key: "expenses", abilities: ["view", "create", "update", "delete", "approve"] },
   { key: "users", abilities: ["view", "create", "update", "delete"] },
   { key: "roles", abilities: ["view", "create", "update", "delete", "manage"] },

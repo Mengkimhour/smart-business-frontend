@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Warehouse, Boxes, AlertTriangle, PackageX, DollarSign, SlidersHorizontal, ArrowLeftRight } from "lucide-react";
+import { Warehouse, Boxes, AlertTriangle, PackageX, DollarSign, SlidersHorizontal, ArrowLeftRight, Plus, Trash2 } from "lucide-react";
 import { cn } from "../utils/cn.js";
 import { useI18n } from "../i18n/index.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
@@ -104,6 +104,97 @@ function AdjustStockModal({ product, onClose, onSaved }) {
   );
 }
 
+function TransferModal({ open, onClose, onSaved }) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const branchesState = useAsync(() => api.list("branches", { perPage: 500 }), [open]);
+  const productsState = useAsync(() => api.list("products", { perPage: 500 }), [open]);
+  const [sourceId, setSourceId] = useState("");
+  const [destinationId, setDestinationId] = useState("");
+  const [items, setItems] = useState([{ product_id: "", quantity: "" }]);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const branches = branchesState.data?.data || [];
+  const products = productsState.data?.data || [];
+
+  const setItem = (index, key, value) => setItems((rows) => rows.map((row, i) => i === index ? { ...row, [key]: value } : row));
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!sourceId || !destinationId || sourceId === destinationId) return setError(t("inventory.transferBranchError"));
+    const invalid = items.some((item) => !item.product_id || Number(item.quantity) <= 0);
+    if (invalid) return setError(t("inventory.transferItemError"));
+    setSaving(true);
+    setError(null);
+    try {
+      await api.transferStock({
+        source_branch_id: Number(sourceId),
+        destination_branch_id: Number(destinationId),
+        items: items.map((item) => ({ product_id: Number(item.product_id), quantity: Number(item.quantity) })),
+        note,
+      });
+      toast.success(t("inventory.transferCreated"));
+      onSaved();
+      onClose();
+    } catch (err) {
+      setError(t(errorKey(err)));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const selectClass = "h-10 w-full rounded-md border border-border bg-surface px-3 text-sm text-fg";
+
+  return (
+    <Modal open={open} onClose={saving ? undefined : onClose} title={t("inventory.createTransfer")} size="lg" footer={
+      <>
+        <Button variant="outline" onClick={onClose} disabled={saving}>{t("common.cancel")}</Button>
+        <Button type="submit" form="transfer-form" loading={saving}>{t("inventory.transfer")}</Button>
+      </>
+    }>
+      <form id="transfer-form" onSubmit={submit} noValidate className="space-y-4">
+        {error && <Alert variant="danger">{error}</Alert>}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label={t("inventory.sourceBranch")} htmlFor="source-branch" required>
+            <select id="source-branch" className={selectClass} value={sourceId} onChange={(e) => setSourceId(e.target.value)}>
+              <option value="">--</option>
+              {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+            </select>
+          </Field>
+          <Field label={t("inventory.destinationBranch")} htmlFor="destination-branch" required>
+            <select id="destination-branch" className={selectClass} value={destinationId} onChange={(e) => setDestinationId(e.target.value)}>
+              <option value="">--</option>
+              {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+            </select>
+          </Field>
+        </div>
+        <div className="space-y-2">
+          <p className="text-sm font-medium text-fg">{t("inventory.transferredProducts")}</p>
+          {items.map((item, index) => (
+            <div key={index} className="grid grid-cols-[1fr_100px_40px] gap-2">
+              <select className={selectClass} value={item.product_id} onChange={(e) => setItem(index, "product_id", e.target.value)} aria-label={t("inventory.selectProduct")}>
+                <option value="">-- {t("inventory.selectProduct")} --</option>
+                {products.map((product) => <option key={product.id} value={product.id}>{product.name} ({product.stock ?? 0})</option>)}
+              </select>
+              <Input type="number" min={1} step={1} value={item.quantity} onChange={(e) => setItem(index, "quantity", e.target.value)} placeholder={t("common.quantity")} />
+              <Button type="button" variant="ghost" icon aria-label={t("common.delete")} disabled={items.length === 1} onClick={() => setItems((rows) => rows.filter((_, i) => i !== index))}>
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            </div>
+          ))}
+          <Button type="button" variant="outline" size="sm" leftIcon={Plus} onClick={() => setItems((rows) => [...rows, { product_id: "", quantity: "" }])}>
+            {t("common.add")}
+          </Button>
+        </div>
+        <Field label={t("inventory.transferNote")} htmlFor="transfer-note">
+          <Input id="transfer-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("inventory.transferNotePlaceholder")} />
+        </Field>
+      </form>
+    </Modal>
+  );
+}
+
 export default function InventoryPage() {
   const { t } = useI18n();
   const fmt = useFormat();
@@ -111,7 +202,10 @@ export default function InventoryPage() {
   const [tab, setTab] = useState("stock");
   const [refresh, setRefresh] = useState(0);
   const [adjust, setAdjust] = useState(null);
+  const [transferOpen, setTransferOpen] = useState(false);
+  const [selectedTransfer, setSelectedTransfer] = useState(null);
   const stats = useAsync(() => api.reports({ range: "last30" }).then((r) => r.inventory), [refresh]);
+  const transfers = useAsync(() => api.listTransfers(), [tab, refresh]);
   const s = stats.data;
 
   const stockConfig = useMemo(
@@ -241,9 +335,75 @@ export default function InventoryPage() {
         tabs={[
           { key: "stock", label: t("inventory.stockOnHand"), icon: Warehouse },
           { key: "movements", label: t("inventory.movements"), icon: ArrowLeftRight },
+          { key: "transfers", label: t("inventory.transfers"), icon: ArrowLeftRight },
         ]}
       />
-      {tab === "stock" ? <ResourcePage key="stock" config={stockConfig} refreshKey={refresh} /> : <ResourcePage key="movements" config={movementsConfig} refreshKey={refresh} />}
+      {tab === "stock" ? <ResourcePage key="stock" config={stockConfig} refreshKey={refresh} /> : tab === "movements" ? <ResourcePage key="movements" config={movementsConfig} refreshKey={refresh} /> : (
+        <div className="rounded-xl border border-border bg-surface">
+          <div className="flex items-center justify-between border-b border-border p-4">
+            <div>
+              <h2 className="font-semibold text-fg">{t("inventory.transferHistory")}</h2>
+              <p className="text-sm text-fg-muted">{t("inventory.transferHistoryHint")}</p>
+            </div>
+            {can("inventory.transfer") && (
+              <Button leftIcon={Plus} size="sm" onClick={() => setTransferOpen(true)}>
+                {t("inventory.createTransfer")}
+              </Button>
+            )}
+          </div>
+          {transfers.loading ? (
+            <div className="p-8 text-center text-sm text-fg-muted">{t("common.loading")}</div>
+          ) : (transfers.data || []).length === 0 ? (
+            <div className="p-8 text-center">
+              <p className="font-medium text-fg">{t("inventory.noTransfers")}</p>
+              <p className="mt-1 text-sm text-fg-muted">{t("inventory.noTransfersHint")}</p>
+            </div>
+          ) : (
+            <div className="divide-y divide-border">
+              {(transfers.data || []).map((transfer) => (
+                <button
+                  key={transfer.reference}
+                  type="button"
+                  onClick={() => setSelectedTransfer(transfer)}
+                  className="flex w-full items-center justify-between gap-4 px-4 py-3 text-left transition-colors hover:bg-surface-muted"
+                >
+                  <div className="min-w-0">
+                    <p className="font-mono text-sm font-semibold text-fg">{transfer.reference}</p>
+                    <p className="mt-1 truncate text-sm text-fg-secondary">
+                      {transfer.source_branch?.name || "—"} <span className="text-fg-muted">→</span> {transfer.destination_branch?.name || "—"}
+                    </p>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <StatusBadge status={transfer.status} />
+                    <p className="mt-1 text-xs text-fg-muted">{fmt.dateTime(transfer.created_at || transfer.date)}</p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      {can("inventory.transfer") && <TransferModal open={transferOpen} onClose={() => setTransferOpen(false)} onSaved={() => setRefresh((x) => x + 1)} />}
+      <Modal open={!!selectedTransfer} onClose={() => setSelectedTransfer(null)} title={t("inventory.transferDetails")} size="md">
+        {selectedTransfer && (
+          <div className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="rounded-md border border-border p-3"><p className="text-xs text-fg-muted">{t("inventory.sourceBranch")}</p><p className="mt-1 font-medium text-fg">{selectedTransfer.source_branch?.name || "—"}</p></div>
+              <div className="rounded-md border border-border p-3"><p className="text-xs text-fg-muted">{t("inventory.destinationBranch")}</p><p className="mt-1 font-medium text-fg">{selectedTransfer.destination_branch?.name || "—"}</p></div>
+            </div>
+            <div className="flex items-center justify-between"><span className="font-mono text-sm">{selectedTransfer.reference}</span><StatusBadge status={selectedTransfer.status} /></div>
+            {selectedTransfer.note && <p className="text-sm text-fg-secondary">{selectedTransfer.note}</p>}
+            <div className="divide-y divide-border rounded-md border border-border">
+              {(selectedTransfer.items || []).map((item) => (
+                <div key={item.product_id} className="flex items-center justify-between px-3 py-2 text-sm">
+                  <span className="text-fg">{item.product_name}</span>
+                  <span className="font-semibold tabular text-fg">{fmt.number(item.quantity)}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </Modal>
       {can("inventory.adjust") && <AdjustStockModal product={adjust} onClose={() => setAdjust(null)} onSaved={() => setRefresh((x) => x + 1)} />}
     </>
   );

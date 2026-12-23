@@ -814,6 +814,76 @@ const mockApi = {
     return clone(enrich("products", p, db));
   },
 
+  async googleExchange() {
+    await latency();
+    const db = loadDb();
+    const user = db.users.find((u) => u.status === "active") || db.users[0];
+    if (!user) throw new ApiError(404, "No active user");
+    const token = `mock.${user.id}.${Date.now()}`;
+    tokenStore.set(token);
+    return { token, user: this._profile(user, db) };
+  },
+
+  async transferStock({ source_branch_id, destination_branch_id, items, note }) {
+    requireAuth();
+    const db = loadDb();
+    if (String(source_branch_id) === String(destination_branch_id)) throw new ApiError(422, "Source and destination branches must be different");
+    const source = db.branches.find((b) => String(b.id) === String(source_branch_id));
+    const destination = db.branches.find((b) => String(b.id) === String(destination_branch_id));
+    if (!source || !destination) throw new ApiError(422, "Invalid branch");
+    const reference = `TRF-${Date.now()}`;
+    for (const item of items || []) {
+      const product = db.products.find((p) => String(p.id) === String(item.product_id));
+      const quantity = Math.abs(Number(item.quantity));
+      if (!product || quantity <= 0) throw new ApiError(422, "Invalid transfer item");
+      if (product.stock < quantity) throw new ApiError(422, `Insufficient stock for ${product.name}`);
+    }
+    for (const item of items || []) {
+      const product = db.products.find((p) => String(p.id) === String(item.product_id));
+      const quantity = Math.abs(Number(item.quantity));
+      product.stock -= quantity;
+      addMovement(db, { product_id: product.id, type: "out", qty: -quantity, reason: `Transfer to ${destination.name}${note ? `: ${note}` : ""}`, reference, user_id: authUser(db).id });
+      addMovement(db, { product_id: product.id, type: "in", qty: quantity, reason: `Transfer from ${source.name}${note ? `: ${note}` : ""}`, reference, user_id: authUser(db).id });
+    }
+    saveDb();
+    return this.getTransfers().find((t) => t.reference === reference);
+  },
+
+  getTransfers() {
+    requireAuth();
+    const db = loadDb();
+    const groups = {};
+    db.stock_movements.forEach((m) => {
+      if (!String(m.reference).startsWith("TRF-")) return;
+      if (!groups[m.reference]) groups[m.reference] = [];
+      groups[m.reference].push(m);
+    });
+    return Object.entries(groups).map(([reference, movements]) => {
+      const out = movements.find((m) => m.qty < 0);
+      const incoming = movements.find((m) => m.qty > 0);
+      const destinationName = out?.reason?.match(/^Transfer to (.+?)(?=: |$)/)?.[1] || db.branches[1]?.name;
+      const sourceName = incoming?.reason?.match(/^Transfer from (.+?)(?=: |$)/)?.[1] || db.branches[0]?.name;
+      const source = db.branches.find((b) => b.name === sourceName) || db.branches[0];
+      const destination = db.branches.find((b) => b.name === destinationName) || db.branches[1];
+      const items = movements.filter((m) => m.qty < 0).map((m) => {
+        const product = db.products.find((p) => p.id === m.product_id);
+        return { product_id: m.product_id, product_name: product?.name, product_sku: product?.sku, quantity: Math.abs(m.qty) };
+      });
+      const note = out?.reason?.includes(": ") ? out.reason.split(": ").slice(1).join(": ") : null;
+      return { id: reference, reference, source_branch: source ? { id: source.id, name: source.name, code: source.code } : null, destination_branch: destination ? { id: destination.id, name: destination.name, code: destination.code } : null, items, note, status: "completed", date: out?.created_at || movements[0].created_at, created_at: out?.created_at || movements[0].created_at };
+    }).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  },
+
+  async listTransfers() {
+    return this.getTransfers();
+  },
+
+  async getTransfer(id) {
+    const transfer = this.getTransfers().find((t) => t.reference === String(id));
+    if (!transfer) throw new ApiError(404, "Transfer not found");
+    return transfer;
+  },
+
   /* ---- settings & notifications ---- */
   async getPublicSettings() {
     const s = loadDb().settings;
@@ -920,6 +990,10 @@ const httpApi = {
   createPurchase: (payload) => http.post("/purchases", payload),
   receivePurchase: (id) => http.post(`/purchases/${id}/receive`),
   adjustStock: (payload) => http.post("/inventory/adjust", payload),
+  googleRedirectUrl: () => `${API_URL}/auth/google/redirect`,
+  listTransfers: (params) => http.get("/inventory/transfers", params),
+  getTransfer: (id) => http.get(`/inventory/transfers/${encodeURIComponent(id)}`),
+  transferStock: (payload) => http.post("/inventory/transfers", payload),
 
   getPublicSettings: () => http.get("/settings/public"),
   getSettings: () => http.get("/settings"),

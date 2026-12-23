@@ -75,6 +75,7 @@ const ROUTES = [
   { path: "users", permission: "users.view", element: <UsersPage /> },
   { path: "roles", permission: "roles.view", element: <RolesPage /> },
   { path: "branches", permission: "branches.view", element: <BranchesPage /> },
+  { path: "reports", permission: "reports.view", element: <ReportsPage /> },
   { path: "settings", permission: "settings.view", element: <SettingsPage /> },
 ];
 

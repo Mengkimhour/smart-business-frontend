@@ -42,8 +42,28 @@ export default function GoogleCallbackPage() {
   const registrationRequired = params.registration_required === "1" || params.registration_required === "true" || params.registration_required === true || params.registrationRequired === "1" || params.registrationRequired === "true" || params.registrationRequired === true;
   const googleProof = params.google_proof || params.googleProof;
   const authCode = params.code;
+  const callbackToken = params.token;
 
   useEffect(() => {
+    if (callbackToken) {
+      tokenStore.set(callbackToken);
+      (async () => {
+        setLoading(true);
+        setError(null);
+        try {
+          const me = await api.me();
+          setUser(normalizeUser(me));
+          await hydratePreferences();
+          navigate("/", { replace: true });
+        } catch (err) {
+          tokenStore.clear();
+          setError(err?.message || "Google authentication failed.");
+        } finally {
+          setLoading(false);
+        }
+      })();
+      return;
+    }
     if (!authCode) return;
     if (exchangedCodes.has(authCode) || inFlightCodes.has(authCode)) return;
     inFlightCodes.add(authCode);
@@ -66,13 +86,12 @@ export default function GoogleCallbackPage() {
         exchangedCodes.add(authCode);
         tokenStore.clear();
         setError(err?.message || "Google authentication failed.");
-        navigate("/login", { replace: true });
       } finally {
         inFlightCodes.delete(authCode);
         setLoading(false);
       }
     })();
-  }, [authCode, setUser, navigate]);
+  }, [authCode, callbackToken, setUser, navigate]);
 
 
   if (registrationRequired && googleProof) {
@@ -117,6 +136,32 @@ export default function GoogleCallbackPage() {
     );
   }
 
-  if (!authCode && !(registrationRequired && googleProof)) return <Navigate to="/login" replace />;
+  if (callbackToken && error) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background p-4">
+        <div className="w-full max-w-md rounded-xl border border-border bg-surface p-6 shadow-sm">
+          <BrandMark size="lg" className="mx-auto" />
+          <Alert variant="danger" className="mt-4">{error}</Alert>
+          <Button type="button" size="lg" fullWidth className="mt-4" onClick={() => navigate("/login", { replace: true })}>
+            Back to sign in
+          </Button>
+        </div>
+      </div>
+    );
+  }
+  if (authCode && error) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background p-4">
+        <div className="w-full max-w-md rounded-xl border border-border bg-surface p-6 shadow-sm">
+          <BrandMark size="lg" className="mx-auto" />
+          <Alert variant="danger" className="mt-4">{error}</Alert>
+          <Button type="button" size="lg" fullWidth className="mt-4" onClick={() => navigate("/login", { replace: true })}>
+            Back to sign in
+          </Button>
+        </div>
+      </div>
+    );
+  }
+  if (!authCode && !callbackToken && !(registrationRequired && googleProof)) return <Navigate to="/login" replace />;
   return null;
 }
