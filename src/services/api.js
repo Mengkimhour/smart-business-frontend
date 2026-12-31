@@ -986,6 +986,7 @@ const httpApi = {
   analyze: (kind, payload = {}) => http.post(`/ai/analyze/${kind}`, payload),
 
   checkout: (payload) => http.post("/pos/checkout", payload),
+  mockConfirmPayment: (id) => http.post(`/payments/${id}/mock-confirm`),
   updateOrder: (id, payload) => http.patch(`/orders/${id}`, payload),
   createPurchase: (payload) => http.post("/purchases", payload),
   receivePurchase: (id) => http.post(`/purchases/${id}/receive`),
