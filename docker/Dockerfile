@@ -12,6 +12,8 @@ ENV VITE_API_URL=/api/v1 VITE_USE_MOCK=false
 RUN npm run build
 
 FROM nginx:1.30-alpine
+# Security fixes that are newer than the base image
+RUN apk upgrade --no-cache
 # The access log of the image is removed: it writes whole addresses, also the code of a Google sign-in.
 # The only access log is the one in conf/common.conf.
 RUN rm -rf /usr/share/nginx/html/* /etc/nginx/conf.d/default.conf \
