@@ -80,9 +80,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { path: frontend }
+      # Page and API change together: use the backend branch with the same name, otherwise its main branch
+      - name: Choose the backend branch
+        id: backend
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          REPOSITORY: ${{ github.repository_owner }}/smart-business-backend-api
+          GH_TOKEN: ${{ secrets.BACKEND_REPO_TOKEN || github.token }}
+        run: |
+          if gh api "repos/$REPOSITORY/git/ref/heads/$BRANCH" --silent 2>/dev/null; then ref="$BRANCH"; else ref=""; fi
+          echo "Backend branch: ${ref:-default}"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
           repository: ${{ github.repository_owner }}/smart-business-backend-api
+          ref: ${{ steps.backend.outputs.ref }}
           # Needed only when the backend repository is private: a token that may read it
           token: ${{ secrets.BACKEND_REPO_TOKEN || github.token }}
           path: backend
