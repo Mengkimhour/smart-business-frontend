@@ -40,6 +40,12 @@ jobs:
             -keyout "$RUNNER_TEMP/tls/live/shop.test/privkey.pem" -out "$RUNNER_TEMP/tls/live/shop.test/fullchain.pem"
           docker run --rm -e SBS_DOMAIN=shop.test -e SBS_TLS=off sbs-web:test nginx -t
           docker run --rm -e SBS_DOMAIN=shop.test -e SBS_TLS=on -v "$RUNNER_TEMP/tls:/etc/letsencrypt:ro" sbs-web:test nginx -t
+      - name: The log holds no secret parts of addresses
+        run: |
+          docker run -d --name web -p 8080:80 -e SBS_DOMAIN=localhost -e SBS_TLS=off sbs-web:test
+          curl -sS -o /dev/null --retry 10 --retry-all-errors --retry-delay 1 "http://localhost:8080/?code=not-in-the-log"
+          docker logs web 2>&1 | grep '"GET /"'
+          ! docker logs web 2>&1 | grep not-in-the-log
 
   # The real page with the real Laravel API and a real PostgreSQL
   browser:

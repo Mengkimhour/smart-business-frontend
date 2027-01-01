@@ -12,7 +12,10 @@ ENV VITE_API_URL=/api/v1 VITE_USE_MOCK=false
 RUN npm run build
 
 FROM nginx:1.30-alpine
-RUN rm -rf /usr/share/nginx/html/* /etc/nginx/conf.d/default.conf
+# The access log of the image is removed: it writes whole addresses, also the code of a Google sign-in.
+# The only access log is the one in conf/common.conf.
+RUN rm -rf /usr/share/nginx/html/* /etc/nginx/conf.d/default.conf \
+    && sed -i '/^ *access_log /d' /etc/nginx/nginx.conf && ! grep -q '^ *access_log' /etc/nginx/nginx.conf
 COPY docker/nginx/conf/ /etc/nginx/sbs/
 COPY --chmod=755 docker/nginx/05-sbs.sh /docker-entrypoint.d/05-sbs.sh
 COPY --from=build /app/dist /usr/share/nginx/html
