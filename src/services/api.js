@@ -43,6 +43,8 @@ const httpApi = {
   googleUnlink: (payload) => http.delete("/auth/google/link", { body: payload }),
   invitations: async () => (await http.get("/auth/invitations")).invitations,
   createInvitation: (payload) => http.post("/auth/invitations", payload),
+  invitationEmailStatus: async (ids) => (await http.get(`/auth/invitations/email-status?${ids.map((id) => `ids[]=${id}`).join("&")}`)).invitations,
+  resendInvitation: async (id) => (await http.post(`/auth/invitations/${id}/resend`)).invitation,
   revokeInvitation: (id) => http.delete(`/auth/invitations/${id}`),
   previewInvitation: (payload) => http.post("/auth/invitations/preview", payload),
   register: (payload) => http.post("/auth/register", payload),

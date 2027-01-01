@@ -76,7 +76,7 @@ test("reset a forgotten password with the link from the email", async ({ page })
   await page.goto("/#/forgot-password");
   await page.getByLabel("Email").fill(user.email);
   await page.getByRole("button", { name: "Send reset link" }).click();
-  await expect(page.getByText("Reset link sent")).toBeVisible();
+  await expect(page.getByText("Check your email")).toBeVisible();
 
   const find = () => fs.readFileSync(log, "utf8").match(new RegExp(`/#/reset-password\\?[^\\s"<]*${encodeURIComponent(user.email).replace(/[.%]/g, "\\$&")}[^\\s"<]*`))?.[0];
   await expect.poll(find).toBeTruthy();

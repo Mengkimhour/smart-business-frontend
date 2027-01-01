@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Mail, Lock, CheckCircle2 } from "lucide-react";
 import { useI18n } from "../../i18n/index.jsx";
@@ -50,10 +50,13 @@ export function ForgotPasswordPage() {
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
+  const busy = useRef(false);
 
   const submit = async (e) => {
     e.preventDefault();
-    if (!/^\S+@\S+\.\S+$/.test(email)) return setError(t("validation.email"));
+    if (busy.current) return undefined;
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setError(t("validation.email"));
+    busy.current = true;
     setLoading(true);
     setError(null);
     try {
@@ -62,6 +65,7 @@ export function ForgotPasswordPage() {
     } catch (err) {
       setError(errorMessage(err, t));
     } finally {
+      busy.current = false;
       setLoading(false);
     }
     return undefined;
@@ -70,8 +74,8 @@ export function ForgotPasswordPage() {
   return (
     <AuthShell title={t("auth.forgotTitle")} subtitle={t("auth.forgotSubtitle")}>
       {sent ? (
-        <Alert variant="success" title={t("auth.resetLinkSent")}>
-          {t("auth.resetLinkSentHint", { email })}
+        <Alert variant="info" title={t("auth.resetLinkSent")}>
+          {t("auth.resetLinkSentHint")}
         </Alert>
       ) : (
         <form onSubmit={submit} noValidate className="space-y-5">

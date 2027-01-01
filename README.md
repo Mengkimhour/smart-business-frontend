@@ -44,7 +44,7 @@ They click through the real page with the real API and a real PostgreSQL. They c
    docker compose run --rm -p 8010:8010 \
      -e DB_DATABASE=sbs_e2e -e APP_URL=http://127.0.0.1:8010 -e FRONTEND_URL=http://127.0.0.1:4173 \
      -e MAIL_MAILER=log -e API_REQUESTS_PER_MINUTE=3000 -e SIGN_IN_REQUESTS_PER_MINUTE=300 -e PHP_CLI_SERVER_WORKERS=8 \
-     laravel.test sh -c "php artisan storage:link --force; php artisan migrate --seed --force && php artisan serve --host=0.0.0.0 --port=8010 --no-reload"
+     laravel.test sh -c "php artisan storage:link --force; php artisan migrate --seed --force; php artisan queue:work database --queue=emails,default --sleep=1 & php artisan serve --host=0.0.0.0 --port=8010 --no-reload"
    ```
 
 2. Here, once: `npx playwright install chromium`

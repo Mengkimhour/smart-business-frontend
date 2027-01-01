@@ -121,7 +121,37 @@ export function useAsync(fn, deps = [], { immediate = true } = {}) {
     };
   }, [run, immediate]);
 
-  return { ...state, reload: run, setData: (data) => setState((s) => ({ ...s, data })) };
+  return { ...state, reload: run, setData: (data) => setState((s) => ({ ...s, data: typeof data === "function" ? data(s.data) : data })) };
+}
+
+/**
+ * Calls fn again and again while `key` is not empty, with a longer wait each time. Another key starts
+ * again with a short wait. Nothing runs when the key is empty, the tab is hidden or the page is closed.
+ */
+export function usePolling(fn, key, { first = 1500, max = 15000 } = {}) {
+  const fnRef = useRef(fn);
+  fnRef.current = fn;
+
+  useEffect(() => {
+    if (!key) return undefined;
+    let open = true;
+    let timer;
+    const next = (wait) => {
+      timer = setTimeout(async () => {
+        try {
+          if (!document.hidden) await fnRef.current();
+        } catch {
+          // No connection for a moment: the next call tries again
+        }
+        if (open) next(Math.min(wait * 1.5, max));
+      }, wait);
+    };
+    next(first);
+    return () => {
+      open = false;
+      clearTimeout(timer);
+    };
+  }, [key, first, max]);
 }
 
 /** Lock document scroll while active (modals / drawers). */

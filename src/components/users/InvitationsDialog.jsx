@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, Mail } from "lucide-react";
 import { useI18n } from "../../i18n/index.jsx";
 import { useFormat } from "../../context/CurrencyContext.jsx";
 import { useAuth } from "../../context/AuthContext.jsx";
-import { useAsync } from "../../hooks/index.js";
+import { useAsync, usePolling } from "../../hooks/index.js";
 import { api, errorMessage, fieldErrors } from "../../services/api.js";
 import { useLookups } from "../data-display/ResourcePage.jsx";
 import { StatusBadge } from "../data-display/StatusBadge.jsx";
@@ -14,6 +14,19 @@ const isPrivileged = (role) => ["super_admin", "admin"].includes(String(role.slu
 
 const linkFor = (token) => `${window.location.origin}${window.location.pathname}#/invitation?token=${encodeURIComponent(token)}`;
 
+// Color and text for the new invitation, by email status
+const NOTES = {
+  queued: ["info", "onItsWay"],
+  sending: ["info", "onItsWay"],
+  sent: ["success", "sentHint"],
+  failed: ["warning", "emailFailed"],
+};
+
+const isSending = (inv) => inv.status === "pending" && ["queued", "sending"].includes(inv.email_status);
+
+/** Puts the new email status into the list. */
+const merge = (rows) => (list) => (list || []).map((inv) => ({ ...inv, ...rows.find((r) => r.id === inv.id) }));
+
 /** Invite a person with a personal link, and see or stop the open invitations. */
 export function InvitationsDialog({ onClose }) {
   const { t } = useI18n();
@@ -21,14 +34,20 @@ export function InvitationsDialog({ onClose }) {
   const { can } = useAuth();
   const toast = useToast();
   const { data: lookups } = useLookups(["roles", "branches"]);
-  const { data: invitations, loading, error, reload } = useAsync(() => api.invitations(), []);
+  const { data: invitations, loading, error, reload, setData } = useAsync(() => api.invitations(), []);
   const [form, setForm] = useState({ email: "", role_id: "", branch_id: "" });
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState(null);
   const [saving, setSaving] = useState(false);
-  const [created, setCreated] = useState(null); // { email, link, sent, failed }
+  const [created, setCreated] = useState(null); // { id, email, link, status }
   const [copied, setCopied] = useState(false);
   const [stopping, setStopping] = useState(null);
+  const [sending, setSending] = useState(null);
+
+  // The queue worker sends the emails. Ask for the result only while one is on its way.
+  const waiting = (invitations || []).filter(isSending).map((inv) => inv.id).slice(0, 100);
+  usePolling(async () => setData(merge(await api.invitationEmailStatus(waiting))), waiting.join(","));
+  const createdStatus = invitations?.find((inv) => inv.id === created?.id)?.email_status || created?.status;
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
   const options = (rows) => (rows || []).map((r) => ({ value: r.id, label: r.name }));
 
@@ -45,7 +64,7 @@ export function InvitationsDialog({ onClose }) {
     setSaving(true);
     try {
       const { invitation, token, email_status: emailStatus } = await api.createInvitation({ email: form.email.trim(), role_id: Number(form.role_id), branch_id: Number(form.branch_id) });
-      setCreated({ email: invitation.email, link: linkFor(token), sent: emailStatus === "sent", failed: emailStatus === "failed" });
+      setCreated({ id: invitation.id, email: invitation.email, link: linkFor(token), status: emailStatus });
       setCopied(false);
       setForm({ email: "", role_id: "", branch_id: "" });
       reload();
@@ -65,6 +84,19 @@ export function InvitationsDialog({ onClose }) {
     } catch {
       // Not allowed by the browser: the link is selected, so it can be copied by hand
       document.getElementById("invite-link")?.select();
+    }
+  };
+
+  const sendAgain = async (id) => {
+    setSending(id);
+    try {
+      const row = await api.resendInvitation(id);
+      setData(merge([row]));
+    } catch (err) {
+      toast.error(errorMessage(err, t));
+      reload();
+    } finally {
+      setSending(null);
     }
   };
 
@@ -100,8 +132,8 @@ export function InvitationsDialog({ onClose }) {
       </form>
 
       {created && (
-        <Alert variant={created.sent ? "success" : "warning"} className="mt-5" title={t(created.sent ? "invitations.sent" : "invitations.ready", { email: created.email })}>
-          <p>{t(created.sent ? "invitations.sentHint" : created.failed ? "invitations.emailFailed" : "invitations.emailOff")}</p>
+        <Alert variant={NOTES[createdStatus]?.[0] || "warning"} className="mt-5" title={t(createdStatus === "sent" ? "invitations.sent" : "invitations.ready", { email: created.email })}>
+          <p>{t(`invitations.${NOTES[createdStatus]?.[1] || "emailOff"}`)}</p>
           <div className="mt-3 flex gap-2">
             <Input id="invite-link" readOnly value={created.link} aria-label={t("invitations.link")} onFocus={(e) => e.target.select()} />
             <Button variant="outline" leftIcon={copied ? Check : Copy} onClick={copy}>{t(copied ? "common.copied" : "common.copy")}</Button>
@@ -123,9 +155,20 @@ export function InvitationsDialog({ onClose }) {
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium text-fg">{inv.email}</p>
                   <p className="text-xs text-fg-muted">{[inv.role?.name, inv.branch?.name, t("invitations.until", { date: fmt.date(inv.expires_at) })].filter(Boolean).join(" · ")}</p>
+                  {inv.status === "pending" && inv.email_status === "failed" && <p className="mt-1 text-xs text-danger">{t(`invitations.errors.${inv.email_error || "other"}`)}</p>}
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {inv.status === "pending" && inv.email_status && (
+                    <span className="inline-flex items-center gap-1 text-fg-muted" role="status" title={t("invitations.emailStatus")}>
+                      <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span className="sr-only">{t("invitations.emailStatus")}:</span>
+                      <StatusBadge status={inv.email_status} />
+                    </span>
+                  )}
                   <StatusBadge status={inv.status} />
+                  {inv.status === "pending" && inv.can_send_email && can(["invitations.create", "users.create"]) && (
+                    <Button size="sm" variant="outline" loading={sending === inv.id} onClick={() => sendAgain(inv.id)}>{t(inv.email_status === "failed" ? "invitations.retry" : "invitations.sendAgain")}</Button>
+                  )}
                   {inv.status === "pending" && can(["invitations.delete", "users.delete"]) && (
                     <Button size="sm" variant="outline" loading={stopping === inv.id} onClick={() => stop(inv.id)}>{t("invitations.stop")}</Button>
                   )}
