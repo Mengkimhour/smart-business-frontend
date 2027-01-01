@@ -3,6 +3,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { useI18n } from "../../i18n/index.jsx";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { api, errorMessage, searchProducts } from "../../services/api.js";
+import { useAsync } from "../../hooks/index.js";
 import { useLookups } from "../data-display/ResourcePage.jsx";
 import { Alert, Button, Field, Input, Modal, SearchSelect, Select, useToast } from "../ui/index.js";
 
@@ -15,7 +16,9 @@ export function TransferModal({ onClose, onSaved }) {
   const { user } = useAuth();
   const toast = useToast();
   const { data: lookups } = useLookups(["branches"]);
+  // Stock leaves only the branches of this user, but it can go to every branch
   const branches = lookups.branches || [];
+  const targets = useAsync(() => api.branchOptions({ all: 1 }), []).data || branches;
   const [from, setFrom] = useState(user?.branch_id ? String(user.branch_id) : "");
   const [to, setTo] = useState("");
   const [items, setItems] = useState(() => [emptyLine()]);
@@ -24,7 +27,7 @@ export function TransferModal({ onClose, onSaved }) {
   const [saving, setSaving] = useState(false);
 
   const setItem = (key, patch) => setItems((rows) => rows.map((row) => (row.key === key ? { ...row, ...patch } : row)));
-  const options = (other) => branches.map((b) => ({ value: b.id, label: b.name, disabled: String(b.id) === String(other) }));
+  const options = (rows, other) => rows.map((b) => ({ value: b.id, label: b.name, disabled: String(b.id) === String(other) }));
 
   const submit = async (e) => {
     e.preventDefault();
@@ -74,14 +77,14 @@ export function TransferModal({ onClose, onSaved }) {
     >
       <form id="transfer-form" onSubmit={submit} noValidate className="space-y-4">
         {error && <Alert variant="danger">{error}</Alert>}
-        {branches.length === 1 && <Alert variant="info">{t("inventory.transferNeedsBranches")}</Alert>}
+        {targets.length === 1 && <Alert variant="info">{t("inventory.transferNeedsBranches")}</Alert>}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t("inventory.sourceBranch")} htmlFor="source-branch" required>
             <Select
               id="source-branch"
               value={from}
               placeholder={t("pos.selectBranch")}
-              options={options(to)}
+              options={options(branches, to)}
               onChange={(e) => {
                 setFrom(e.target.value);
                 // The stock shown for the chosen products belongs to the old branch
@@ -90,7 +93,7 @@ export function TransferModal({ onClose, onSaved }) {
             />
           </Field>
           <Field label={t("inventory.destinationBranch")} htmlFor="destination-branch" required>
-            <Select id="destination-branch" value={to} placeholder={t("pos.selectBranch")} options={options(from)} onChange={(e) => setTo(e.target.value)} />
+            <Select id="destination-branch" value={to} placeholder={t("pos.selectBranch")} options={options(targets, from)} onChange={(e) => setTo(e.target.value)} />
           </Field>
         </div>
         <div className="space-y-2">

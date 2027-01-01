@@ -3,6 +3,7 @@ import { cn } from "../../utils/cn.js";
 import { useI18n } from "../../i18n/index.jsx";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { api, errorMessage } from "../../services/api.js";
+import { MAX_QUANTITY, MIN_REASON } from "../../config/limits.js";
 import { roundTo } from "../../services/currency.js";
 import { useAsync } from "../../hooks/index.js";
 import { useLookups } from "../data-display/ResourcePage.jsx";
@@ -29,14 +30,16 @@ export function AdjustStockModal({ product, branchId: startBranch, onClose, onSa
   const n = Number(qty) || 0;
   const after = stock === null ? null : roundTo(stock + (type === "in" ? n : -n), 3);
 
-  useEffect(() => setError(null), [branchId, type, qty]);
+  useEffect(() => setError(null), [branchId, type, qty, reason]);
 
   const submit = async (e) => {
     e.preventDefault();
     if (saving) return;
     if (!branchId) return setError(t("pos.selectBranch"));
     if (n <= 0) return setError(t("inventory.invalidQty"));
+    if (n > MAX_QUANTITY) return setError(t("validation.max", { max: MAX_QUANTITY.toLocaleString("en-US") }));
     if (after !== null && after < 0) return setError(t("pos.exceedsStock"));
+    if (reason.trim().length < MIN_REASON) return setError(t("orders.reasonRequired"));
     setSaving(true);
     setError(null);
     try {
@@ -100,7 +103,7 @@ export function AdjustStockModal({ product, branchId: startBranch, onClose, onSa
         <Field label={t("common.quantity")} htmlFor="adj-qty" required>
           <Input id="adj-qty" type="number" inputMode="decimal" min={0} step="any" value={qty} onChange={(e) => setQty(e.target.value)} data-autofocus />
         </Field>
-        <Field label={t("inventory.reason")} htmlFor="adj-reason">
+        <Field label={t("inventory.reason")} htmlFor="adj-reason" required>
           <Input id="adj-reason" value={reason} maxLength={255} onChange={(e) => setReason(e.target.value)} placeholder={t("inventory.reasonPlaceholder")} />
         </Field>
         <div className="flex items-center justify-between rounded-md border border-border px-3 py-2 text-sm">

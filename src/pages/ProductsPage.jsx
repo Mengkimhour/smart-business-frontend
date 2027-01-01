@@ -1,7 +1,9 @@
 import { useMemo, useState } from "react";
 import { Archive, ArchiveRestore, Copy, Package, SlidersHorizontal } from "lucide-react";
 import { useI18n } from "../i18n/index.jsx";
+import { useAuth } from "../context/AuthContext.jsx";
 import { useSettings } from "../context/SettingsContext.jsx";
+import { MAX_PRICE, MAX_QUANTITY } from "../config/limits.js";
 import { api, errorMessage } from "../services/api.js";
 import { AdjustStockModal } from "../components/inventory/AdjustStockModal.jsx";
 import { ResourcePage, DetailList } from "../components/data-display/ResourcePage.jsx";
@@ -77,7 +79,7 @@ export const productsConfig = {
     [t("common.category")]: r.category_name,
     [t("common.brand")]: r.brand_name,
     [t("common.supplier")]: r.supplier_name,
-    [`${t("products.costPrice")} (USD)`]: Number(r.cost_price),
+    ...(r.cost_price != null ? { [`${t("products.costPrice")} (USD)`]: Number(r.cost_price) } : {}),
     [`${t("products.sellingPrice")} (USD)`]: Number(r.selling_price),
     [`${t("products.wholesalePrice")} (USD)`]: Number(r.wholesale_price) > 0 ? Number(r.wholesale_price) : "",
     [t("products.stock")]: Number(r.stock),
@@ -105,16 +107,16 @@ export const productsConfig = {
       {
         titleKey: "products.pricing",
         fields: [
-          { name: "cost_price", labelKey: "products.costPrice", type: "money", required: true, min: 0 },
-          { name: "selling_price", labelKey: "products.sellingPrice", type: "money", required: true, min: 0 },
-          { name: "wholesale_price", labelKey: "products.wholesalePrice", type: "money", min: 0, hintKey: "products.wholesaleHint" },
+          { name: "cost_price", labelKey: "products.costPrice", type: "money", required: true, min: 0, max: MAX_PRICE, hintKey: "products.costHint" },
+          { name: "selling_price", labelKey: "products.sellingPrice", type: "money", required: true, min: 0, max: MAX_PRICE },
+          { name: "wholesale_price", labelKey: "products.wholesalePrice", type: "money", min: 0, max: MAX_PRICE, hintKey: "products.wholesaleHint" },
         ],
       },
       {
         titleKey: "products.inventory",
         fields: [
-          { name: "stock", labelKey: "products.openingStock", type: "number", min: 0, showOn: "create", hintKey: "products.openingStockHint" },
-          { name: "reorder_level", labelKey: "products.reorderLevel", type: "number", min: 0, hintKey: "products.reorderHint" },
+          { name: "stock", labelKey: "products.openingStock", type: "number", min: 0, max: MAX_QUANTITY, showOn: "create", hintKey: "products.openingStockHint" },
+          { name: "reorder_level", labelKey: "products.reorderLevel", type: "number", min: 0, max: MAX_QUANTITY, hintKey: "products.reorderHint" },
         ],
       },
       {
@@ -127,6 +129,7 @@ export const productsConfig = {
     ],
   },
   view: (row, { t, fmt }) => {
+    const seesCost = row.cost_price != null;
     const margin = row.selling_price ? ((row.selling_price - row.cost_price) / row.selling_price) * 100 : 0;
     return (
       <div className="space-y-5">
@@ -147,10 +150,10 @@ export const productsConfig = {
             { label: t("common.brand"), value: row.brand_name },
             { label: t("common.supplier"), value: row.supplier_name },
             { label: t("products.barcode"), value: row.barcode },
-            { label: t("products.costPrice"), value: fmt.currency(row.cost_price) },
+            ...(seesCost ? [{ label: t("products.costPrice"), value: fmt.currency(row.cost_price) }] : []),
             { label: t("products.sellingPrice"), value: fmt.currency(row.selling_price) },
             { label: t("products.wholesalePrice"), value: Number(row.wholesale_price) > 0 ? fmt.currency(row.wholesale_price) : null },
-            { label: t("products.margin"), value: fmt.percent(margin, { signed: true }) },
+            ...(seesCost ? [{ label: t("products.margin"), value: fmt.percent(margin, { signed: true }) }] : []),
             { label: t("common.unit"), value: row.unit },
             { label: t("products.stock"), value: `${row.stock} ${row.unit || ""}` },
             { label: t("products.reorderLevel"), value: row.reorder_level },
@@ -163,6 +166,16 @@ export const productsConfig = {
   },
 };
 
+/**
+ * Receiving goods changes the average cost. So the edit form sends a cost only when a person typed
+ * another number: saving an old or rounded cost must not change it.
+ */
+export function productPayload(payload, mode, row, { money }) {
+  const { cost_price, ...rest } = payload;
+  const same = mode === "edit" && money.toBase(money.fromBase(row.cost_price)) === cost_price;
+  return same || cost_price === undefined ? rest : payload;
+}
+
 /** The values of a new product that starts as a copy. SKU, barcode and stock belong to one product only. */
 export function copyOfProduct(row, t) {
   const { name, category_id, brand_id, supplier_id, unit, description, cost_price, selling_price, wholesale_price, reorder_level, image } = row;
@@ -172,6 +185,8 @@ export function copyOfProduct(row, t) {
 export default function ProductsPage() {
   const { t } = useI18n();
   const { settings } = useSettings();
+  const { can } = useAuth();
+  const seesCost = can("products.cost");
   const toast = useToast();
   const [refresh, setRefresh] = useState(0);
   const [adjust, setAdjust] = useState(null);
@@ -181,7 +196,7 @@ export default function ProductsPage() {
   const changeStatus = async (row, status) => {
     setBusy(true);
     try {
-      await api.update("products", row.id, { name: row.name, sku: row.sku, cost_price: row.cost_price, selling_price: row.selling_price, status });
+      await api.update("products", row.id, { name: row.name, sku: row.sku, selling_price: row.selling_price, status });
       toast.success(t(status === "inactive" ? "products.archived" : "products.restored", { name: row.name }));
       setRefresh((x) => x + 1);
     } catch (err) {
@@ -195,7 +210,12 @@ export default function ProductsPage() {
   const config = useMemo(
     () => ({
       ...productsConfig,
-      form: { ...productsConfig.form, defaults: { ...productsConfig.form.defaults, reorder_level: settings.low_stock_threshold } },
+      form: {
+        ...productsConfig.form,
+        defaults: { ...productsConfig.form.defaults, reorder_level: settings.low_stock_threshold },
+        sections: productsConfig.form.sections.map((s) => ({ ...s, fields: s.fields.filter((f) => f.name !== "cost_price" || seesCost) })),
+        toPayload: productPayload,
+      },
       rowActions: (row, { openForm }) => [
         { key: "adjust", labelKey: "products.adjustStock", icon: SlidersHorizontal, permission: "inventory.adjust", hidden: row.status !== "active", onClick: () => setAdjust(row) },
         { key: "duplicate", labelKey: "common.duplicate", icon: Copy, permission: "products.create", onClick: () => openForm({ mode: "create", initial: copyOfProduct(row, t) }) },
@@ -205,7 +225,7 @@ export default function ProductsPage() {
       ],
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [settings.low_stock_threshold, t]
+    [settings.low_stock_threshold, seesCost, t]
   );
 
   return (

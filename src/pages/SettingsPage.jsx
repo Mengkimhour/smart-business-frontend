@@ -108,6 +108,8 @@ function GeneralTab({ canEdit, canEditMoney, settings, onSaved }) {
     if (!form.business_name?.trim()) errs.business_name = t("validation.required");
     if (form.business_email && !/^\S+@\S+\.\S+$/.test(form.business_email)) errs.business_email = t("validation.email");
     if (!(Number(form.exchange_rate) > 0)) errs.exchange_rate = t("validation.number");
+    if (!(Number(form.tax_rate) >= 0 && Number(form.tax_rate) <= 100)) errs.tax_rate = t("validation.max", { max: 100 });
+    if (Number(form.low_stock_threshold) > 1000000) errs.low_stock_threshold = t("validation.max", { max: "1,000,000" });
     setErrors(errs);
     if (Object.keys(errs).length) return;
     setSaving(true);
@@ -122,7 +124,7 @@ function GeneralTab({ canEdit, canEditMoney, settings, onSaved }) {
         receipt_footer: text("receipt_footer"),
         low_stock_threshold: Number(form.low_stock_threshold) || 0,
         // The rate and the tax change every price: only for users with that permission
-        ...(canEditMoney ? { currency: form.currency, exchange_rate: Number(form.exchange_rate), tax_rate: Number(form.tax_rate) || 0 } : {}),
+        ...(canEditMoney ? { currency: form.currency, exchange_rate: Number(form.exchange_rate), tax_rate: Number(form.tax_rate) || 0, cash_rounding_increment: Number(form.cash_rounding_increment) || 0, cash_rounding_method: form.cash_rounding_method || "nearest" } : {}),
       });
       onSaved(saved);
       toast.success(t("settings.saved"));
@@ -179,7 +181,7 @@ function GeneralTab({ canEdit, canEditMoney, settings, onSaved }) {
           <Field label={t("settings.taxRate")} htmlFor="s-tax" error={errors.tax_rate}>
             <Input id="s-tax" type="number" min={0} max={100} step="0.01" value={form.tax_rate ?? ""} onChange={(e) => set("tax_rate", e.target.value)} disabled={!canEditMoney} error={!!errors.tax_rate} />
           </Field>
-          <Field label={t("settings.lowStockThreshold")} htmlFor="s-low">
+          <Field label={t("settings.lowStockThreshold")} htmlFor="s-low" error={errors.low_stock_threshold}>
             <Input id="s-low" type="number" min={0} step={1} value={form.low_stock_threshold ?? ""} onChange={(e) => set("low_stock_threshold", e.target.value)} disabled={!canEdit} />
           </Field>
           <Field label={t("settings.receiptFooter")} htmlFor="s-footer">
@@ -212,6 +214,30 @@ function GeneralTab({ canEdit, canEditMoney, settings, onSaved }) {
           <Field label={t("settings.exchangeRate")} htmlFor="s-rate" required error={errors.exchange_rate} hint={t("settings.exchangeRateHint", { example: `$1.00 = ${formatAmount(rate, "KHR")} · $10.00 = ${formatAmount(rate * 10, "KHR")}` })}>
             <Input id="s-rate" type="number" inputMode="decimal" min={1} step={1} addonLeft="៛" value={form.exchange_rate ?? ""} onChange={(e) => set("exchange_rate", e.target.value)} disabled={!canEditMoney} error={!!errors.exchange_rate} />
           </Field>
+          <Field label={t("settings.cashRounding")} htmlFor="s-rounding" error={errors.cash_rounding_increment} hint={t("settings.cashRoundingHint")}>
+            <Select
+              id="s-rounding"
+              value={String(form.cash_rounding_increment ?? 0)}
+              onChange={(e) => set("cash_rounding_increment", e.target.value)}
+              disabled={!canEditMoney}
+              options={[{ value: "0", label: t("settings.noRounding") }, ...[50, 100, 500, 1000].map((n) => ({ value: String(n), label: formatAmount(n, "KHR") }))]}
+            />
+          </Field>
+          {Number(form.cash_rounding_increment) > 0 && (
+            <Field label={t("settings.roundingMethod")} htmlFor="s-rounding-method" error={errors.cash_rounding_method}>
+              <Select
+                id="s-rounding-method"
+                value={form.cash_rounding_method || "nearest"}
+                onChange={(e) => set("cash_rounding_method", e.target.value)}
+                disabled={!canEditMoney}
+                options={[
+                  { value: "nearest", label: t("settings.roundNearest") },
+                  { value: "down", label: t("settings.roundDown") },
+                  { value: "up", label: t("settings.roundUp") },
+                ]}
+              />
+            </Field>
+          )}
         </CardContent>
         {canEdit && (
           <CardFooter>

@@ -4,6 +4,7 @@ import { useI18n } from "../../i18n/index.jsx";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { useFormat } from "../../context/CurrencyContext.jsx";
 import { api, errorMessage, fieldErrors, searchProducts } from "../../services/api.js";
+import { MAX_PRICE, MAX_QUANTITY } from "../../config/limits.js";
 import { roundTo } from "../../services/currency.js";
 import { toInputDate } from "../../utils/format.js";
 import { useLookups } from "../data-display/ResourcePage.jsx";
@@ -64,6 +65,7 @@ export function PurchaseFormModal({ purchase, onClose, onSaved }) {
     if (!chosen.length) errs.items = t("purchases.needItems");
     else if (chosen.some((i) => !(Number(i.qty) > 0))) errs.items = t("purchases.needQty");
     else if (chosen.some((i) => i.cost === "" || Number(i.cost) < 0)) errs.items = t("purchases.needCost");
+    else if (chosen.some((i) => Number(i.qty) > MAX_QUANTITY || i.costUsd > MAX_PRICE)) errs.items = t("validation.tooLarge");
     if (!isEdit && paymentStatus === "partial") {
       const paid = money.toBase(amountPaid);
       if (!(paid > 0 && paid < total)) errs.amount_paid = t("purchases.partialAmount");
@@ -153,7 +155,7 @@ export function PurchaseFormModal({ purchase, onClose, onSaved }) {
                   <SearchSelect
                     id={`po-p-${it.key}`}
                     value={it.product}
-                    onChange={(product) => setItem(it.key, { product, costUsd: Number(product?.cost_price) || 0, cost: product ? shownCost(product.cost_price) : "" })}
+                    onChange={(product) => setItem(it.key, { product, costUsd: Number(product?.cost_price) || 0, cost: product?.cost_price != null ? shownCost(product.cost_price) : "" })}
                     search={(text) => searchProducts(text, branchId)}
                     getLabel={(p) => `${p.name} (${p.sku})`}
                     getHint={(p) => `${p.stock} ${p.unit || ""}`}

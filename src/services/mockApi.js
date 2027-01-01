@@ -8,8 +8,9 @@ import { loadDb, saveDb, resetDb, nextId } from "./mockDb.js";
 /* Shared                                                               */
 /* ------------------------------------------------------------------ */
 import { ApiError, tokenStore, UNAUTHORIZED_EVENT } from "./apiCore.js";
+import { hasPermission } from "../config/permissions.js";
 import { fromBase, roundTo } from "./currency.js";
-import { refundPreview, saleTotals } from "./saleTotals.js";
+import { cashRounding, refundPreview, saleTotals } from "./saleTotals.js";
 const emitUnauthorized = () => window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT));
 
 const parseLocalDate = (v) => {
@@ -203,7 +204,15 @@ function applyQuery(resource, rows, params = {}, enrichResource = null) {
     list = list.filter((r) => keys.some((k) => String(r[k] ?? "").toLowerCase().includes(q)));
   }
 
+  // Archived orders and purchases are only in the list when somebody asks for them
+  if (["orders", "purchases"].includes(resource)) list = list.filter((r) => !!r.archived_at === !!filters.archived);
+
   Object.entries(filters).forEach(([key, value]) => {
+    if (key === "archived") return;
+    if (key === "cancellation_requested" && value) {
+      list = list.filter((r) => r.cancellation_request);
+      return;
+    }
     if (value === "" || value == null || value === "all") return;
     if (key === "from" || key === "to") {
       const field = dateField[resource] || "created_at";
@@ -303,6 +312,10 @@ function maybeNotifyLowStock(db, product) {
 /** Payment currency amount of a USD amount, with the rate saved on the order. */
 const inCurrency = (usd, row) => fromBase(usd, row.currency, row.exchange_rate);
 
+/** Like config/sbs.php on the server. */
+const DISCOUNT_LIMITS = { super_admin: 100, admin: 100, manager: 30, sales: 10 };
+const maxDiscount = (role) => Number(role?.max_discount_percent ?? DISCOUNT_LIMITS[role?.slug] ?? 0);
+
 function refundSummary(order) {
   const refunded = {};
   (order.refunds || []).forEach((r) => r.items.forEach((i) => (refunded[i.sale_item_id] = (refunded[i.sale_item_id] || 0) + i.qty)));
@@ -335,7 +348,7 @@ export const mockApi = {
   },
   _profile(user, db) {
     const role = db.roles.find((r) => r.id === user.role_id);
-    return { ...sanitizeUser(user, db), role: role ? { id: role.id, name: role.name, slug: role.slug } : null, permissions: role?.permissions ?? [], branch: db.branches.find((b) => b.id === user.branch_id) ?? null };
+    return { ...sanitizeUser(user, db), role: role ? { id: role.id, name: role.name, slug: role.slug } : null, permissions: role?.permissions ?? [], max_discount_percent: maxDiscount(role), branch: db.branches.find((b) => b.id === user.branch_id) ?? null };
   },
   async updateProfile(payload = {}) {
     requireAuth();
@@ -464,7 +477,8 @@ export const mockApi = {
     if (!row) throw new ApiError(404, "Not found");
     if (resource === "roles" && row.system) throw new ApiError(403, "System roles cannot be deleted");
     if (resource === "users" && row.id === authUser(db).id) throw new ApiError(403, "You cannot delete your own account");
-    db[resource] = db[resource].filter((r) => r.id !== row.id);
+    if (["orders", "purchases"].includes(resource)) row.archived_at = new Date().toISOString();
+    else db[resource] = db[resource].filter((r) => r.id !== row.id);
     saveDb();
     return true;
   },
@@ -475,11 +489,15 @@ export const mockApi = {
     const me = authUser(db).id;
     const chosen = db[resource].filter((r) => set.has(String(r.id)));
     const kept = chosen.filter((r) => (resource === "roles" && r.system) || (resource === "users" && r.id === me));
-    db[resource] = db[resource].filter((r) => !chosen.includes(r) || kept.includes(r));
+    if (["orders", "purchases"].includes(resource)) {
+      const closed = (r) => r.status === "cancelled" || r.status === "ordered";
+      kept.push(...chosen.filter((r) => !closed(r)));
+      chosen.filter(closed).forEach((r) => (r.archived_at = new Date().toISOString()));
+    } else db[resource] = db[resource].filter((r) => !chosen.includes(r) || kept.includes(r));
     saveDb();
     return {
       deleted: chosen.length - kept.length,
-      skipped: kept.map((r) => ({ id: r.id, name: r.name, reason: resource === "roles" ? "System roles cannot be deleted." : "You cannot delete your own account." })),
+      skipped: kept.map((r) => ({ id: r.id, name: r.name ?? r.number, reason: r.number ? "Only cancelled records can be archived." : resource === "roles" ? "System roles cannot be deleted." : "You cannot delete your own account." })),
       not_found: ids.length - chosen.length,
     };
   },
@@ -628,7 +646,7 @@ export const mockApi = {
   },
 
   /* ---- POS ---- */
-  async checkout({ items, customer_id, discount_percent = 0, payment_method = "cash", received, currency, branch_id, mode, idempotency_key, expected_total }) {
+  async checkout({ items, customer_id, discount_percent = 0, payment_method = "cash", received, currency, branch_id, mode, idempotency_key, expected_total, approval_token }) {
     requireAuth();
     const db = loadDb();
     const me = authUser(db);
@@ -636,6 +654,13 @@ export const mockApi = {
     if (saved) return clone(enrich("orders", saved, db));
     if (!items?.length) throw new ApiError(422, "Cart is empty");
     if (!["cash", "card", "bank_transfer"].includes(payment_method)) throw new ApiError(422, "This payment method is not available. Choose cash, card or bank transfer.");
+    const role = db.roles.find((r) => r.id === me.role_id);
+    const tooHigh = discount_percent > maxDiscount(role);
+    const notAllowed = mode === "wholesale" && !hasPermission(role?.permissions, "sales.wholesale");
+    const approval = (db.approvals || []).find((a) => a.token === approval_token);
+    if ((tooHigh || notAllowed) && !(approval && !approval.used && discount_percent <= Math.max(approval.discount_percent, maxDiscount(role)) && (!notAllowed || approval.wholesale))) {
+      throw new ApiError(422, "A manager must approve this sale.", { approval_token: ["A manager must approve this sale."] });
+    }
     const lines = items.map((it) => {
       const p = db.products.find((x) => x.id === it.product_id);
       if (!p) throw new ApiError(404, "Product not found");
@@ -647,8 +672,10 @@ export const mockApi = {
     const rate = Number(db.settings.exchange_rate) || 4047;
     const pay = currency || db.settings.currency || "USD";
     const totalInCurrency = fromBase(totals.total, pay, rate);
-    const cash = payment_method === "cash" ? Number(received ?? totalInCurrency) : totalInCurrency;
-    if (cash + 1e-9 < totalInCurrency) throw new ApiError(422, "Amount received is less than the total.");
+    const rounding = payment_method === "cash" ? cashRounding(totalInCurrency, pay, db.settings.cash_rounding_increment, db.settings.cash_rounding_method) : 0;
+    const payable = totalInCurrency + rounding;
+    const cash = payment_method === "cash" ? Number(received ?? payable) : payable;
+    if (cash + 1e-9 < payable) throw new ApiError(422, "Amount received is less than the total.");
     const id = nextId(db.orders);
     const order = {
       id,
@@ -666,14 +693,20 @@ export const mockApi = {
       status: "completed",
       // In the payment currency, like the server
       total_in_currency: totalInCurrency,
+      cash_rounding: rounding,
+      payable_in_currency: payable,
+      discount_percent,
+      approved_by: tooHigh || notAllowed ? approval.approved_by : null,
+      paid_at: new Date().toISOString(),
       received: cash,
-      change: roundTo(cash - totalInCurrency, pay === "KHR" ? 0 : 2),
+      change: roundTo(cash - payable, pay === "KHR" ? 0 : 2),
       currency: pay,
       exchange_rate: rate,
       idempotency_key,
       created_at: new Date().toISOString(),
     };
     db.orders.push(order);
+    if (order.approved_by) approval.used = true;
     lines.forEach(({ product: p, qty }) => {
       p.stock = roundTo(p.stock - qty, 3);
       addMovement(db, { product_id: p.id, type: "out", qty: -qty, reason: "Sale", reference: order.number, user_id: me.id });
@@ -687,6 +720,50 @@ export const mockApi = {
     const order = db.orders.find((o) => String(o.id) === String(id));
     if (!order) throw new ApiError(404, "Not found");
     return order;
+  },
+  async approveSale({ email, password, discount_percent = 0, wholesale = false }) {
+    requireAuth();
+    const db = loadDb();
+    const manager = db.users.find((u) => u.email.toLowerCase() === String(email).toLowerCase() && u.password === password && u.status === "active");
+    if (!manager) throw new ApiError(422, "Validation failed", { password: ["Invalid email or password."] });
+    if (manager.id === authUser(db).id) throw new ApiError(403, "Another person must approve this sale.");
+    const role = db.roles.find((r) => r.id === manager.role_id);
+    if (discount_percent > maxDiscount(role)) throw new ApiError(403, "This manager may not approve such a high discount.");
+    if (wholesale && !hasPermission(role?.permissions, "sales.wholesale")) throw new ApiError(403, "This manager may not approve wholesale prices.");
+    const token = `mock-${Date.now()}`;
+    db.approvals = [...(db.approvals || []), { token, approved_by: manager.name, discount_percent, wholesale, used: false }];
+    saveDb();
+    return { approval_token: token, approved_by: manager.name, discount_percent, wholesale };
+  },
+  async cancelOrder(id, { reason, refund_method }) {
+    const db = loadDb();
+    const order = this._order(id, db);
+    const me = authUser(db);
+    const paid = order.payment_status === "paid";
+    if (paid && !hasPermission(db.roles.find((r) => r.id === me.role_id)?.permissions, "orders.cancel")) throw new ApiError(403, "This order is paid. Ask a manager to cancel it.");
+    await this.updateOrder(id, { status: "cancelled" });
+    Object.assign(order, { cancel_reason: reason, cancelled_by: me.name, cancelled_at: new Date().toISOString(), cancellation_request: null, refund_unconfirmed: paid && refund_method !== "cash" });
+    saveDb();
+    return clone(enrich("orders", order, db));
+  },
+  async requestCancellation(id, { reason }) {
+    requireAuth();
+    const db = loadDb();
+    const order = this._order(id, db);
+    if (order.cancellation_request) throw new ApiError(409, "Somebody already asked to cancel this order.");
+    order.cancellation_request = { id: order.id, reason, requested_by: authUser(db).name, requested_at: new Date().toISOString() };
+    saveDb();
+    return clone(enrich("orders", order, db));
+  },
+  async decideCancellation(id, decision, payload) {
+    requireAuth();
+    const db = loadDb();
+    const order = db.orders.find((o) => o.cancellation_request?.id === id);
+    if (!order) throw new ApiError(404, "Not found");
+    if (decision === "approve") return this.cancelOrder(order.id, { reason: order.cancellation_request.reason, ...payload });
+    order.cancellation_request = null;
+    saveDb();
+    return clone(enrich("orders", order, db));
   },
   async updateOrder(id, { status }) {
     requireAuth();

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { BarChart, Bar, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from "recharts";
-import { Download, DollarSign, ShoppingCart, Boxes, Receipt, TrendingUp, Percent, Wallet, PackageX, Undo2, FileText, FileType, Table } from "lucide-react";
+import { Coins, Download, DollarSign, ShoppingCart, Boxes, Receipt, TrendingUp, Percent, Wallet, PackageX, Undo2, FileText, FileType, Table } from "lucide-react";
 import { useI18n } from "../i18n/index.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { useFormat } from "../context/CurrencyContext.jsx";
@@ -58,6 +58,7 @@ export default function ReportsPage() {
   const { settings } = useSettings();
   const fmt = useFormat();
   const { can } = useAuth();
+  const seesCost = can("products.cost");
   const toast = useToast();
   const axisLabel = useAxisLabel();
   const chart = useChart();
@@ -105,6 +106,7 @@ export default function ReportsPage() {
   const p = data?.profit;
   const inv = data?.inventory;
   const ex = data?.expenses;
+  const stockTitle = t(seesCost ? "reports.stockByCategory" : "reports.unitsByCategory");
 
   return (
     <>
@@ -133,7 +135,7 @@ export default function ReportsPage() {
         onChange={setTab}
         tabs={[
           { key: "sales", label: t("reports.sales"), icon: ShoppingCart },
-          { key: "profit", label: t("reports.profit"), icon: TrendingUp },
+          ...(seesCost ? [{ key: "profit", label: t("reports.profit"), icon: TrendingUp }] : []),
           { key: "inventory", label: t("reports.inventory"), icon: Boxes },
           { key: "expenses", label: t("reports.expensesTab"), icon: Receipt },
         ]}
@@ -153,6 +155,7 @@ export default function ReportsPage() {
             <StatCard loading={loading} label={t("reports.taxCollected")} value={fmt.currency(s?.tax)} icon={Percent} tone="neutral" hint={t("reports.taxHint")} />
             <StatCard loading={loading} label={t("reports.refunds")} value={fmt.currency(s?.refunds)} icon={Undo2} tone="danger" hint={s ? `${t("reports.refundCount")}: ${fmt.number(s.refundCount)}` : undefined} />
             <StatCard loading={loading} label={t("reports.collected")} value={fmt.currency(s?.collected)} icon={Wallet} tone="success" hint={t("reports.collectedHint")} />
+            {!!s?.cashRounding && <StatCard label={t("pos.cashRounding")} value={fmt.currency(s.cashRounding, { sign: true })} icon={Coins} tone="neutral" hint={t("reports.cashRoundingHint")} />}
           </div>
           {chartCard(
             t("reports.salesTrend"),
@@ -189,7 +192,7 @@ export default function ReportsPage() {
                     },
                     { key: "qty", header: t("reports.unitsSold"), align: "right", render: (r) => fmt.number(r.qty) },
                     { key: "revenue", header: t("reports.revenue"), align: "right", className: "font-medium", render: (r) => fmt.currency(r.revenue) },
-                    { key: "profit", header: t("dashboard.profit"), align: "right", render: (r) => <span className="text-success-dark">{fmt.currency(r.profit)}</span> },
+                    ...(seesCost ? [{ key: "profit", header: t("dashboard.profit"), align: "right", render: (r) => <span className="text-success-dark">{fmt.currency(r.profit)}</span> }] : []),
                   ]}
                 />
               )}
@@ -251,27 +254,31 @@ export default function ReportsPage() {
       ) : tab === "inventory" ? (
         <div className="space-y-4">
           <div className="stagger grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <StatCard loading={loading} label={t("inventory.stockValue")} value={fmt.currency(inv?.stockValue)} icon={DollarSign} hint={inv ? `${t("products.sellingPrice")}: ${fmt.currency(inv.retailValue)}` : undefined} />
+            {seesCost ? (
+              <StatCard loading={loading} label={t("inventory.stockValue")} value={fmt.currency(inv?.stockValue)} icon={DollarSign} hint={inv ? `${t("products.sellingPrice")}: ${fmt.currency(inv.retailValue)}` : undefined} />
+            ) : (
+              <StatCard loading={loading} label={t("inventory.retailValue")} value={fmt.currency(inv?.retailValue)} icon={DollarSign} />
+            )}
             <StatCard loading={loading} label={t("inventory.totalUnits")} value={fmt.number(inv?.totalUnits)} icon={Boxes} tone="info" />
             <StatCard loading={loading} label={t("dashboard.lowStock")} value={fmt.number(inv?.lowStock)} icon={TrendingUp} tone="warning" />
             <StatCard loading={loading} label={t("inventory.outOfStockCount")} value={fmt.number(inv?.outOfStock)} icon={PackageX} tone="danger" />
           </div>
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
             {chartCard(
-              t("reports.stockByCategory"),
+              stockTitle,
               undefined,
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={inv?.byCategory} layout="vertical" margin={{ top: 4, right: 16, left: 8, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke={chart.grid} />
-                  <XAxis type="number" {...chart.axis} tickFormatter={(v) => fmt.currency(v, { compact: true })} />
+                  <XAxis type="number" {...chart.axis} tickFormatter={(v) => (seesCost ? fmt.currency(v, { compact: true }) : fmt.number(v))} />
                   <YAxis type="category" dataKey="name" {...chart.axis} width={96} />
-                  <Tooltip cursor={{ fill: chart.cursor }} content={<ChartTooltip format={{ value: "currency" }} nameMap={{ value: t("inventory.stockValue") }} />} />
-                  <Bar dataKey="value" fill={chart.primary} radius={[0, 4, 4, 0]} maxBarSize={22} />
+                  <Tooltip cursor={{ fill: chart.cursor }} content={<ChartTooltip format={{ value: "currency" }} nameMap={{ value: t("inventory.stockValue"), units: t("inventory.totalUnits") }} />} />
+                  <Bar dataKey={seesCost ? "value" : "units"} fill={chart.primary} radius={[0, 4, 4, 0]} maxBarSize={22} />
                 </BarChart>
               </ResponsiveContainer>
             )}
             <Card>
-              <CardHeader title={t("reports.stockByCategory")} />
+              <CardHeader title={stockTitle} />
               {loading ? (
                 <Skeleton className="m-5 h-48" />
               ) : (
@@ -281,7 +288,7 @@ export default function ReportsPage() {
                   columns={[
                     { key: "name", header: t("common.category"), className: "font-medium text-fg" },
                     { key: "units", header: t("inventory.totalUnits"), align: "right", render: (r) => fmt.number(r.units) },
-                    { key: "value", header: t("inventory.stockValue"), align: "right", className: "font-medium", render: (r) => fmt.currency(r.value) },
+                    ...(seesCost ? [{ key: "value", header: t("inventory.stockValue"), align: "right", className: "font-medium", render: (r) => fmt.currency(r.value) }] : []),
                   ]}
                 />
               )}

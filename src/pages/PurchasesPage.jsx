@@ -22,6 +22,8 @@ function PurchaseDetail({ row }) {
   // Historical amounts use the exchange rate captured when the purchase was recorded
   const c = (v) => fmt.currency(v, { rate: purchase.exchange_rate });
   const payments = purchase.payments || [];
+  // Staff who only receive goods get no amounts from the server
+  const seesCost = purchase.total != null;
 
   return (
     <div className="space-y-5">
@@ -52,8 +54,8 @@ function PurchaseDetail({ row }) {
             <tr>
               <th className="px-3 py-2 text-left font-semibold">{t("common.product")}</th>
               <th className="px-3 py-2 text-right font-semibold">{t("common.quantity")}</th>
-              <th className="px-3 py-2 text-right font-semibold">{t("purchases.unitCost")}</th>
-              <th className="px-3 py-2 text-right font-semibold">{t("common.total")}</th>
+              {seesCost && <th className="px-3 py-2 text-right font-semibold">{t("purchases.unitCost")}</th>}
+              {seesCost && <th className="px-3 py-2 text-right font-semibold">{t("common.total")}</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
@@ -64,13 +66,13 @@ function PurchaseDetail({ row }) {
                   <p className="font-mono text-xs text-fg-muted">{i.sku}</p>
                 </td>
                 <td className="px-3 py-2 text-right tabular">{i.qty}</td>
-                <td className="px-3 py-2 text-right tabular">{c(i.cost)}</td>
-                <td className="px-3 py-2 text-right font-medium tabular">{c(i.line_total ?? i.qty * i.cost)}</td>
+                {seesCost && <td className="px-3 py-2 text-right tabular">{c(i.cost)}</td>}
+                {seesCost && <td className="px-3 py-2 text-right font-medium tabular">{c(i.line_total ?? i.qty * i.cost)}</td>}
               </tr>
             ))}
           </tbody>
           <tfoot className="border-t border-border bg-surface-muted">
-            {[
+            {seesCost && [
               ["common.total", purchase.total, true],
               ["purchases.amountPaid", purchase.amount_paid],
               ["purchases.amountDue", purchase.amount_due],
@@ -111,6 +113,7 @@ function PurchaseDetail({ row }) {
 export default function PurchasesPage() {
   const { t } = useI18n();
   const { can } = useAuth();
+  const seesCost = can("products.cost");
   const toast = useToast();
   const [refresh, setRefresh] = useState(0);
   const [revealId, setRevealId] = useState(null);
@@ -147,7 +150,8 @@ export default function PurchasesPage() {
       viewSize: "lg",
       lookups: can("suppliers.view") ? ["suppliers"] : [],
       // Received goods and paid orders stay in the history. The server checks the same rule.
-      canDeleteRow: (r) => r.status === "cancelled" || (r.status === "ordered" && !(r.amount_paid > 0)),
+      archives: true,
+      canDeleteRow: (r) => !r.archived_at && (r.status === "cancelled" || (r.status === "ordered" && !(r.amount_paid > 0))),
       columns: [
         { key: "id", labelKey: "common.id", sortable: true, render: (r) => <span className="font-mono text-xs text-fg-secondary">{r.id}</span> },
         {
@@ -165,16 +169,17 @@ export default function PurchasesPage() {
         { key: "supplier_name", labelKey: "common.supplier" },
         { key: "branch_name", labelKey: "common.branch", hideOnMobile: true },
         { key: "items_count", labelKey: "common.items", align: "right", hideOnMobile: true, render: (r) => <span className="tabular">{r.items_count}</span> },
-        { key: "total", labelKey: "common.total", sortable: true, align: "right", render: (r, { fmt }) => <span className="font-semibold tabular">{fmt.currency(r.total, { rate: r.exchange_rate })}</span> },
-        { key: "amount_due", labelKey: "purchases.amountDue", align: "right", hideOnMobile: true, render: (r, { fmt }) => <span className={r.amount_due > 0 ? "text-warning-dark tabular" : "text-fg-muted tabular"}>{fmt.currency(r.amount_due, { rate: r.exchange_rate })}</span> },
+        seesCost && { key: "total", labelKey: "common.total", sortable: true, align: "right", render: (r, { fmt }) => <span className="font-semibold tabular">{fmt.currency(r.total, { rate: r.exchange_rate })}</span> },
+        seesCost && { key: "amount_due", labelKey: "purchases.amountDue", align: "right", hideOnMobile: true, render: (r, { fmt }) => <span className={r.amount_due > 0 ? "text-warning-dark tabular" : "text-fg-muted tabular"}>{fmt.currency(r.amount_due, { rate: r.exchange_rate })}</span> },
         { key: "expected_at", labelKey: "purchases.expected", sortable: true, hideOnMobile: true, render: (r, { fmt }) => fmt.date(r.expected_at) },
         { key: "payment_status", labelKey: "common.paymentStatus", sortable: true, align: "center", render: (r) => <StatusBadge status={r.payment_status} /> },
-        { key: "status", labelKey: "common.status", sortable: true, align: "center", render: (r) => <StatusBadge status={r.status} /> },
-      ],
+        { key: "status", labelKey: "common.status", sortable: true, align: "center", render: (r) => <StatusBadge status={r.archived_at ? "archived" : r.status} /> },
+      ].filter(Boolean),
       filters: [
         { key: "status", labelKey: "common.status", options: ["ordered", "received", "cancelled"].map((v) => ({ value: v, labelKey: `status.${v}` })) },
         { key: "payment_status", labelKey: "common.paymentStatus", options: ["unpaid", "partial", "paid", "refunded"].map((v) => ({ value: v, labelKey: `status.${v}` })) },
         ...(can("suppliers.view") ? [{ key: "supplier_id", labelKey: "common.supplier", optionsFrom: "suppliers" }] : []),
+        { key: "archived", labelKey: "common.archive", options: [{ value: "1", labelKey: "status.archived" }] },
         { key: "from", labelKey: "common.from", type: "date" },
         { key: "to", labelKey: "common.to", type: "date" },
       ],
@@ -182,14 +187,15 @@ export default function PurchasesPage() {
         const open = row.status === "ordered";
         return [
           open && { key: "receive", labelKey: "purchases.markReceived", icon: PackageCheck, permission: "purchases.update", onClick: () => setDialog({ type: "receive", row }) },
-          open && { key: "edit", labelKey: "common.edit", icon: Pencil, permission: "purchases.update", onClick: () => setDialog({ type: "edit", row }) },
+          // The edit form needs the old costs
+          open && seesCost && { key: "edit", labelKey: "common.edit", icon: Pencil, permission: "purchases.update", onClick: () => setDialog({ type: "edit", row }) },
           row.amount_due > 0 && { key: "pay", labelKey: "purchases.pay", icon: Banknote, permission: ["purchases.approve", "payments.approve"], onClick: () => setDialog({ type: "pay", row }) },
           open && { key: "cancel", labelKey: "purchases.cancelTitle", icon: Ban, danger: true, separator: true, permission: "purchases.update", onClick: () => setDialog({ type: "cancel", row }) },
         ];
       },
       view: (row) => <PurchaseDetail row={row} />,
     }),
-    [can]
+    [can, seesCost]
   );
 
   return (

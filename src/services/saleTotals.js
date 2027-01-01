@@ -39,6 +39,18 @@ export function saleTotals(cart, { wholesale = false, discountPercent = 0, taxRa
   return { lines, subtotal: usd(subtotal), discount: usd(discount), tax: usd(tax), total: usd(taxable + tax) };
 }
 
+/**
+ * Cash in riel is rounded, because small notes do not exist (CashRounding on the server).
+ * Returns the difference: 90,118 riel with "nearest 100" gives -18. Everything else is 0.
+ */
+export function cashRounding(amount, currency, increment, method) {
+  const step = Number(increment) || 0;
+  const rest = step > 0 && currency === "KHR" ? Math.round(amount) % step : 0;
+  if (!rest) return 0;
+  const up = method === "up" || (method !== "down" && rest * 2 >= step);
+  return up ? step - rest : -rest;
+}
+
 /** Quantity in one step: 3 decimals at most, never below zero. */
 export const cleanQty = (value) => Math.max(0, Math.round((Number(value) || 0) * 1000) / 1000);
 

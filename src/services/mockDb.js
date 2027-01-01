@@ -7,7 +7,7 @@ const ROLE_PERMISSIONS = {
   admin: ALL_PERMISSIONS.filter((p) => !["roles.delete", "branches.delete"].includes(p)),
   manager: [...groups("dashboard", "products", "categories", "brands", "customers", "suppliers", "sales", "orders", "refunds", "purchases", "inventory", "reports"), "expenses.view", "expenses.create", "branches.view"],
   accountant: [...groups("expenses", "reports"), "dashboard.view", "purchases.view", "orders.view", "customers.view", "suppliers.view", "payments.view", "refunds.view", "refunds.approve", "settings.view"],
-  sales: [...groups("sales", "customers"), "dashboard.view", "orders.view", "orders.update", "refunds.view", "products.view", "categories.view", "brands.view", "settings.view"],
+  sales: ["sales.view", "sales.create", ...groups("customers"), "dashboard.view", "orders.view", "orders.update", "refunds.view", "products.view", "categories.view", "brands.view", "settings.view"],
   inventory: [...groups("products", "categories", "brands", "suppliers", "purchases", "inventory"), "dashboard.view", "reports.view", "settings.view"],
   purchase: [...groups("purchases", "suppliers"), "dashboard.view", "products.view", "inventory.view", "settings.view"],
   warehouse: [...groups("inventory"), "dashboard.view", "products.view", "purchases.view", "purchases.update", "settings.view"],
@@ -28,7 +28,7 @@ function mulberry32(a) {
   };
 }
 
-const DB_KEY = "sbs.mockdb.v9";
+const DB_KEY = "sbs.mockdb.v10";
 const SEED_RATE = 4047; // KHR per USD at seed time
 const MAX_AGE_MS = 1000 * 60 * 60 * 20; // regenerate daily so date ranges stay meaningful
 
@@ -378,6 +378,8 @@ function generate() {
     currency: "USD",
     exchange_rate: SEED_RATE,
     tax_rate: 10,
+    cash_rounding_increment: 0,
+    cash_rounding_method: "nearest",
     low_stock_threshold: 10,
     receipt_footer: "Thank you for shopping with us!",
     notify_low_stock: true,

@@ -11,6 +11,7 @@ import { ResourcePage } from "../components/data-display/ResourcePage.jsx";
 import { StatCard } from "../components/data-display/StatCard.jsx";
 import { StatusBadge } from "../components/data-display/StatusBadge.jsx";
 import { Badge } from "../components/ui/index.js";
+import { MAX_AMOUNT } from "../config/limits.js";
 import { PAYMENT_LABEL } from "./OrdersPage.jsx";
 
 export const EXPENSE_CATEGORIES = ["rent", "utilities", "salaries", "marketing", "transport", "supplies", "maintenance", "other"];
@@ -79,6 +80,8 @@ export default function ExpensesPage() {
         { key: "from", labelKey: "common.from", type: "date" },
         { key: "to", labelKey: "common.to", type: "date" },
       ],
+      // An approved expense is part of the reports of its month
+      canDeleteRow: (r) => r.status !== "approved",
       form: {
         // The amount is typed in the chosen currency. The server changes it to USD.
         defaults: { payment_method: "cash", date: toInputDate(), category: "", currency: display, branch_id: user?.branch_id ?? "", ...(canApprove ? { status: "approved" } : {}) },
@@ -88,7 +91,7 @@ export default function ExpensesPage() {
             fields: [
               { name: "category", labelKey: "expenses.categoryLabel", type: "select", required: true, options: EXPENSE_CATEGORIES.map((c) => ({ value: c, labelKey: `expenses.cat.${c}` })) },
               { name: "date", labelKey: "common.date", type: "date", required: true },
-              { name: "amount_in_currency", labelKey: "common.amount", type: "number", required: true, min: 0.01 },
+              { name: "amount_in_currency", labelKey: "common.amount", type: "number", required: true, min: 0.01, max: MAX_AMOUNT },
               { name: "currency", labelKey: "orders.currency", type: "select", required: true, options: Object.values(CURRENCIES).map((c) => ({ value: c.code, label: `${c.code} (${c.symbol})` })) },
               { name: "branch_id", labelKey: "common.branch", type: "select", optionsFrom: "branches" },
               {

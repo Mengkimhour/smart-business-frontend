@@ -81,7 +81,7 @@ export default function UsersPage() {
             titleKey: "users.accountInfo",
             fields: [
               { name: "role_id", labelKey: "common.role", type: "select", optionsFrom: "roles", required: true },
-              { name: "branch_id", labelKey: "common.branch", type: "select", optionsFrom: "branches" },
+              { name: "branch_id", labelKey: "common.branch", type: "select", optionsFrom: "branches", hintKey: "users.branchHint" },
               { name: "status", labelKey: "common.status", type: "select", options: STATUS_OPTIONS, required: true },
               { name: "password", labelKey: "common.password", type: "password", required: (mode) => mode === "create", minLength: MIN_PASSWORD, hintKey: "users.passwordHint" },
               { name: "password_confirmation", labelKey: "users.confirmPassword", type: "password", transient: true, required: (mode) => mode === "create" },

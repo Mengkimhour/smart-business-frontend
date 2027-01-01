@@ -24,6 +24,7 @@ export function reportTable(tab, data, { t, money }) {
         [total, Number(s.orders), money(s.revenue)],
         [t("reports.taxCollected"), "", money(s.tax)],
         [t("reports.refunds"), Number(s.refundCount) || 0, money(s.refunds)],
+        ...(s.cashRounding ? [[t("pos.cashRounding"), "", money(s.cashRounding)]] : []),
       ],
     };
   }
@@ -41,6 +42,8 @@ export function reportTable(tab, data, { t, money }) {
   }
   if (tab === "inventory") {
     const i = data.inventory;
+    // Without the permission for cost prices there is no stock value
+    if (i.stockValue == null) return { headers: [t("common.category"), t("inventory.totalUnits")], rows: i.byCategory.map((r) => [r.name, Number(r.units)]), footer: [[total, Number(i.totalUnits)]] };
     return {
       headers: [t("common.category"), t("inventory.totalUnits"), t("inventory.stockValue")],
       rows: i.byCategory.map((r) => [r.name, Number(r.units), money(r.value)]),

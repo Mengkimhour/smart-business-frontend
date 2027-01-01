@@ -71,6 +71,12 @@ const httpApi = {
 
   checkout: (payload) => http.post("/pos/checkout", payload),
   reviewPayment: (id, payload) => http.post(`/payments/${id}/review`, payload),
+  /** A manager signs in for one sale → { approval_token, approved_by, discount_percent, wholesale } */
+  approveSale: (payload) => http.post("/pos/approvals", payload),
+  cancelOrder: (id, payload) => http.post(`/orders/${id}/cancel`, payload),
+  requestCancellation: (id, payload) => http.post(`/orders/${id}/cancellation-requests`, payload),
+  /** decision: "approve" or "reject" */
+  decideCancellation: (id, decision, payload) => http.post(`/cancellation-requests/${id}/${decision}`, payload),
   updateOrder: (id, payload) => http.patch(`/orders/${id}`, payload),
   markOrderPaid: (id, payload) => http.post(`/orders/${id}/mark-paid`, payload),
   refundOptions: (id) => http.get(`/orders/${id}/refund-options`),
@@ -84,7 +90,8 @@ const httpApi = {
 
   adjustStock: (payload) => http.post("/inventory/adjust", payload),
   transferStock: (payload) => http.post("/inventory/transfers", payload),
-  branchOptions: () => http.get("/branches/options"),
+  /** The branches where this user may work. With { all: 1 } also the other branches, as the target of a transfer. */
+  branchOptions: (params) => http.get("/branches/options", params),
   permissions: () => http.get("/permissions"),
 
   getPublicSettings: () => http.get("/settings/public"),

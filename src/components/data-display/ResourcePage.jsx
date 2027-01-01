@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Plus, MoreHorizontal, Eye, EyeOff, Pencil, Trash2, Columns3, Check, Download } from "lucide-react";
+import { Archive, Plus, MoreHorizontal, Eye, EyeOff, Pencil, Trash2, Columns3, Check, Download } from "lucide-react";
 import { cn } from "../../utils/cn.js";
 import { downloadCsv, toInputDate } from "../../utils/format.js";
 import { api, errorMessage, fieldErrors } from "../../services/api.js";
@@ -67,7 +67,7 @@ export function useLookups(resources = []) {
 const isEmpty = (v) => v === undefined || v === null || v === "";
 const isRequired = (f, mode) => (typeof f.required === "function" ? f.required(mode) : !!f.required);
 
-function validateFields(fields, values, t, mode) {
+function validateFields(fields, values, t, mode, money) {
   const errors = {};
   fields.forEach((f) => {
     if (f.showOn && f.showOn !== mode) return;
@@ -80,9 +80,11 @@ function validateFields(fields, values, t, mode) {
     if (f.type === "email" && !/^\S+@\S+\.\S+$/.test(String(v))) errors[f.name] = t("validation.email");
     if (f.type === "number" || f.type === "money") {
       const n = Number(v);
+      // The limits of a price are in USD, the form shows the display currency
+      const max = f.max != null && f.type === "money" ? money.fromBase(f.max) : f.max;
       if (Number.isNaN(n)) errors[f.name] = t("validation.number");
       else if (f.min != null && n < f.min) errors[f.name] = t("validation.min", { min: f.min });
-      else if (f.max != null && n > f.max) errors[f.name] = t("validation.max", { max: f.max });
+      else if (max != null && n > max) errors[f.name] = t("validation.max", { max: max.toLocaleString("en-US") });
     }
     if (f.minLength && String(v).length < f.minLength) errors[f.name] = t("validation.minLength", { min: f.minLength });
   });
@@ -185,7 +187,7 @@ export function ResourceForm({ config, mode = "create", row, initial, lookups, o
   const submit = async (e) => {
     e.preventDefault();
     if (saving) return;
-    const errs = { ...validateFields(fields, values, t, mode), ...(config.form.validate?.(values, t, mode) || {}) };
+    const errs = { ...validateFields(fields, values, t, mode, money), ...(config.form.validate?.(values, t, mode) || {}) };
     const clean = Object.fromEntries(Object.entries(errs).filter(([, v]) => v));
     if (Object.keys(clean).length) {
       setErrors(clean);
@@ -479,6 +481,10 @@ export function ResourcePage({ config, refreshKey = 0, headerActions, children, 
   const canCreate = config.canCreate ?? can(`${permKey}.create`);
   const canUpdate = config.canUpdate ?? can(`${permKey}.update`);
   const canDelete = config.canDelete ?? can(`${permKey}.delete`);
+  // Financial records are never deleted. "archives" gives the same buttons an honest name.
+  const removal = config.archives
+    ? { icon: Archive, one: "common.archive", many: "common.archiveSelected", done: "common.archived", doneMany: "common.archivedMany", keptMany: "common.notArchivedMany", title: "common.archiveTitle", titleMany: "common.archiveMany", hint: "common.archiveHint", hintMany: "common.archiveHint" }
+    : { icon: Trash2, one: "common.delete", many: "common.deleteSelected", done: "common.deleted", doneMany: "common.deletedMany", keptMany: "common.notDeletedMany", title: "common.deleteTitle", titleMany: "common.deleteMany", hint: "common.cannotUndo", hintMany: "common.deleteManyDescription" };
 
   const filterDefs = (config.filters || []).map((f) => ({
     key: f.key,
@@ -533,16 +539,16 @@ export function ResourcePage({ config, refreshKey = 0, headerActions, children, 
           result.skipped.push(...(part.skipped || []));
           result.not_found += part.not_found || 0;
         }
-        if (result.deleted) toast.success(t("common.deletedMany", { count: result.deleted }));
+        if (result.deleted) toast.success(t(removal.doneMany, { count: result.deleted }));
         const kept = result.skipped.length + result.not_found;
         if (kept) {
           const reasons = result.skipped.slice(0, 3).map((s) => `${s.name}: ${s.reason}`).join("\n");
-          toast.warning(reasons || t("common.notDeletedHint"), { title: t("common.notDeletedMany", { count: kept }), duration: 10000 });
+          toast.warning(reasons || t("common.notDeletedHint"), { title: t(removal.keptMany, { count: kept }), duration: 10000 });
         }
         clearSelection();
       } else {
         await api.remove(config.resource, deleting.id);
-        toast.success(t("common.deleted", { item: t(config.itemKey) }));
+        toast.success(t(removal.done, { item: t(config.itemKey) }));
         setSelected((s) => s.filter((id) => id !== deleting.id));
       }
       setDeleting(null);
@@ -579,7 +585,7 @@ export function ResourcePage({ config, refreshKey = 0, headerActions, children, 
     const extra = (config.rowActions?.(row, { ...helpers, reload, openForm }) || [])
       .filter((a) => a && !a.hidden && (!a.permission || can(a.permission)))
       .map((a) => ({ ...a, label: a.labelKey ? t(a.labelKey) : a.label }));
-    if (canDelete && !(config.canDeleteRow && !config.canDeleteRow(row))) primary.push({ key: "delete", label: t("common.delete"), icon: Trash2, danger: true, onClick: () => setDeleting(row) });
+    if (canDelete && !(config.canDeleteRow && !config.canDeleteRow(row))) primary.push({ key: "delete", label: t(removal.one), icon: removal.icon, danger: true, onClick: () => setDeleting(row) });
     if (!primary.length && !extra.length) return null;
     return (
       <div className="flex items-center justify-end gap-0.5">
@@ -689,8 +695,8 @@ export function ResourcePage({ config, refreshKey = 0, headerActions, children, 
           <FilterBar filters={filterDefs} values={filters} onChange={changeFilter} onClear={() => setFilters({})} />
           <div className="ml-auto flex items-center gap-2">
             {selected.length > 0 && canDelete && (
-              <Button variant="danger-outline" size="sm" leftIcon={Trash2} onClick={() => setDeleting("bulk")}>
-                {t("common.deleteSelected")} <span className="tabular">({selected.length})</span>
+              <Button variant="danger-outline" size="sm" leftIcon={removal.icon} onClick={() => setDeleting("bulk")}>
+                {t(removal.many)} <span className="tabular">({selected.length})</span>
               </Button>
             )}
             <ViewToggle value={view} onChange={setView} />
@@ -761,9 +767,9 @@ export function ResourcePage({ config, refreshKey = 0, headerActions, children, 
         onClose={() => !busy && setDeleting(null)}
         onConfirm={onDelete}
         loading={busy}
-        title={deleting === "bulk" ? t("common.deleteMany", { count: selected.length }) : t("common.deleteTitle", { item: t(config.itemKey) })}
-        description={deleting === "bulk" ? t("common.deleteManyDescription") : t("common.cannotUndo")}
-        confirmLabel={t("common.delete")}
+        title={deleting === "bulk" ? t(removal.titleMany, { count: selected.length }) : t(removal.title, { item: t(config.itemKey) })}
+        description={t(deleting === "bulk" ? removal.hintMany : removal.hint)}
+        confirmLabel={t(removal.one)}
       />
     </>
   );

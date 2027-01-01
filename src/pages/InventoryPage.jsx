@@ -18,6 +18,7 @@ export default function InventoryPage() {
   const { t } = useI18n();
   const fmt = useFormat();
   const { can } = useAuth();
+  const seesCost = can("products.cost");
   const [tab, setTab] = useState("stock");
   const [refresh, setRefresh] = useState(0);
   const [adjust, setAdjust] = useState(null);
@@ -68,7 +69,7 @@ export default function InventoryPage() {
         { key: "category_name", labelKey: "common.category", sortable: true, hideOnMobile: true },
         { key: "stock", labelKey: "inventory.onHand", sortable: true, align: "right", render: (r) => <span className={cn("font-semibold tabular", r.stock <= 0 ? "text-danger" : r.stock <= r.reorder_level ? "text-warning-dark" : "text-fg")}>{r.stock}</span> },
         { key: "reorder_level", labelKey: "products.reorderLevel", sortable: true, align: "right", hideOnMobile: true, render: (r) => <span className="tabular">{r.reorder_level}</span> },
-        { key: "stock_value", labelKey: "inventory.stockValue", align: "right", render: (r, { fmt: f }) => <span className="tabular">{f.currency(r.stock * r.cost_price)}</span> },
+        ...(seesCost ? [{ key: "stock_value", labelKey: "inventory.stockValue", align: "right", render: (r, { fmt: f }) => <span className="tabular">{f.currency(r.stock * r.cost_price)}</span> }] : []),
         { key: "status", labelKey: "common.status", sortable: true, align: "center", render: (r) => <StatusBadge status={r.status} /> },
       ],
       filters: [
@@ -85,7 +86,7 @@ export default function InventoryPage() {
       ],
       rowActions: (row) => [{ key: "adjust", labelKey: "inventory.adjust", icon: SlidersHorizontal, permission: "inventory.adjust", onClick: () => setAdjust(row) }],
     }),
-    [baseFilters]
+    [baseFilters, seesCost]
   );
 
   const movementsConfig = useMemo(
@@ -197,7 +198,11 @@ export default function InventoryPage() {
         }
       />
       <div className="stagger mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard loading={stats.loading} label={t("inventory.stockValue")} value={s ? fmt.currency(s.stockValue) : "—"} icon={DollarSign} tone="primary" hint={s ? `${t("products.sellingPrice")}: ${fmt.currency(s.retailValue)}` : undefined} />
+        {seesCost ? (
+          <StatCard loading={stats.loading} label={t("inventory.stockValue")} value={s ? fmt.currency(s.stockValue) : "—"} icon={DollarSign} tone="primary" hint={s ? `${t("products.sellingPrice")}: ${fmt.currency(s.retailValue)}` : undefined} />
+        ) : (
+          <StatCard loading={stats.loading} label={t("inventory.retailValue")} value={s ? fmt.currency(s.retailValue) : "—"} icon={DollarSign} tone="primary" />
+        )}
         <StatCard loading={stats.loading} label={t("inventory.totalUnits")} value={s ? fmt.number(s.totalUnits) : "—"} icon={Boxes} tone="info" />
         <StatCard loading={stats.loading} label={t("dashboard.lowStock")} value={s ? fmt.number(s.lowStock) : "—"} icon={AlertTriangle} tone="warning" />
         <StatCard loading={stats.loading} label={t("inventory.outOfStockCount")} value={s ? fmt.number(s.outOfStock) : "—"} icon={PackageX} tone="danger" />

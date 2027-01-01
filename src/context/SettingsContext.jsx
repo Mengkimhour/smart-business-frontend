@@ -10,6 +10,8 @@ const DEFAULTS = {
   currency: BASE_CURRENCY,
   exchange_rate: DEFAULT_EXCHANGE_RATE,
   tax_rate: 10,
+  cash_rounding_increment: 0,
+  cash_rounding_method: "nearest",
   low_stock_threshold: 10,
   receipt_footer: "",
 };

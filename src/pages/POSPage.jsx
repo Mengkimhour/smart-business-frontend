@@ -17,6 +17,7 @@ import {
   ShoppingBag,
   Warehouse,
   RotateCcw,
+  ShieldCheck,
 } from "lucide-react";
 import { cn } from "../utils/cn.js";
 import { useI18n } from "../i18n/index.jsx";
@@ -24,10 +25,11 @@ import { useAuth } from "../context/AuthContext.jsx";
 import { useSettings } from "../context/SettingsContext.jsx";
 import { useFormat } from "../context/CurrencyContext.jsx";
 import { formatRate, roundTo } from "../services/currency.js";
-import { cleanQty, saleTotals, unitPrice } from "../services/saleTotals.js";
+import { cashRounding, cleanQty, saleTotals, unitPrice } from "../services/saleTotals.js";
 import { api, errorKey, errorMessage, requestKey } from "../services/api.js";
 import { useDebounce } from "../hooks/index.js";
 import { PageHeader } from "../components/layout/PageHeader.jsx";
+import { ApprovalDialog } from "../components/pos/ApprovalDialog.jsx";
 import { Receipt } from "../components/pos/Receipt.jsx";
 import { QtyInput } from "../components/pos/QtyInput.jsx";
 import { RefundLookup } from "../components/pos/RefundLookup.jsx";
@@ -95,6 +97,9 @@ export default function POSPage() {
   const [payError, setPayError] = useState(null);
   const [completed, setCompleted] = useState(null);
   const [refundOpen, setRefundOpen] = useState(false);
+  // A manager allowed a higher discount or wholesale prices for this sale
+  const [approval, setApproval] = useState(null);
+  const [approvalOpen, setApprovalOpen] = useState(false);
   // One key per cart: a repeated request (double click, lost connection) saves one sale
   const saleKey = useRef(requestKey());
 
@@ -206,6 +211,7 @@ export default function POSPage() {
     setCustomer(null);
     setReceived("");
     setPayError(null);
+    setApproval(null);
     setPayOpen(false);
     setCartOpen(false);
   };
@@ -216,9 +222,20 @@ export default function POSPage() {
   const { lines, subtotal, discount: discountAmt, tax, total } = saleTotals(cart, { wholesale, discountPercent: discountPct, taxRate });
 
   const displayTotal = money.fromBase(total);
+  // Cash in riel can be rounded, because small notes do not exist (Settings → Currency)
+  const cashDiff = cashRounding(displayTotal, money.display, settings.cash_rounding_increment, settings.cash_rounding_method);
+  const cashTotal = displayTotal + cashDiff;
+  const toPay = method === "cash" ? cashTotal : displayTotal;
   const receivedDisplay = Number(received) || 0;
-  const insufficient = method === "cash" && receivedDisplay + 1e-9 < displayTotal;
-  const changeDisplay = method === "cash" ? Math.max(0, roundTo(receivedDisplay - displayTotal, money.decimals)) : 0;
+  const insufficient = method === "cash" && receivedDisplay + 1e-9 < toPay;
+  const changeDisplay = method === "cash" ? Math.max(0, roundTo(receivedDisplay - toPay, money.decimals)) : 0;
+
+  /* Above the limit of the role, or wholesale without that permission: a manager must approve. */
+  const maxDiscount = Number(user?.max_discount_percent ?? 100);
+  const discountTooHigh = discountPct > maxDiscount;
+  const wholesaleNotAllowed = wholesale && !can("sales.wholesale");
+  const approved = !!approval && approval.branch_id === branchId && (!discountTooHigh || discountPct <= approval.discount_percent) && (!wholesaleNotAllowed || approval.wholesale);
+  const needsApproval = cart.length > 0 && (discountTooHigh || wholesaleNotAllowed) && !approved;
   const count = cleanQty(cart.reduce((s, x) => s + x.qty, 0));
 
   const scan = async (text) => {
@@ -281,6 +298,7 @@ export default function POSPage() {
         idempotency_key: saleKey.current,
         // The total that the customer saw: the server refuses the sale when a price has changed
         expected_total: total,
+        ...(approval ? { approval_token: approval.approval_token } : {}),
       });
 
       resetSale();
@@ -295,6 +313,8 @@ export default function POSPage() {
         setPayError({ text: `${t(errorKey(err))} ${t("pos.retryHint")}` });
       } else {
         setPayError({ text: errorMessage(err, t) });
+        // The approval is too old or was already used
+        if (err.errors?.approval_token) setApproval(null);
         if (err.status === 422) {
           // A price, the rate or the stock changed: show the new numbers
           refreshCart(branchId);
@@ -310,18 +330,18 @@ export default function POSPage() {
   };
 
   const quickAmounts = useMemo(() => {
-    const set = new Set([displayTotal]);
+    const set = new Set([cashTotal]);
 
     money.quick.forEach((n) => {
-      const v = Math.ceil(displayTotal / n) * n;
-      if (v >= displayTotal) set.add(v);
+      const v = Math.ceil(cashTotal / n) * n;
+      if (v >= cashTotal) set.add(v);
     });
 
     return [...set]
       .filter((v) => v > 0)
       .sort((a, b) => a - b)
       .slice(0, 5);
-  }, [displayTotal, money.quick]);
+  }, [cashTotal, money.quick]);
 
   const methods = [
     { key: "cash", label: t("common.cash"), icon: Banknote },
@@ -529,6 +549,20 @@ export default function POSPage() {
           )}
         </dl>
 
+        {needsApproval && (
+          <Alert
+            variant="warning"
+            action={
+              <Button size="sm" variant="outline" leftIcon={ShieldCheck} onClick={() => setApprovalOpen(true)}>
+                {t("pos.askApproval")}
+              </Button>
+            }
+          >
+            {discountTooHigh ? t("pos.discountLimit", { max: maxDiscount }) : t("pos.wholesaleNotAllowed")}
+          </Alert>
+        )}
+        {approved && (discountTooHigh || wholesaleNotAllowed) && <p className="text-sm text-success-dark">{t("pos.approvedBy", { name: approval.approved_by })}</p>}
+
         <Button
           size="lg"
           fullWidth
@@ -536,11 +570,12 @@ export default function POSPage() {
             !cart.length ||
             !can("sales.create") ||
             !branchId ||
-            total <= 0
+            total <= 0 ||
+            needsApproval
           }
           onClick={() => {
             setReceived(
-              mode === "quick" ? String(displayTotal) : ""
+              mode === "quick" ? String(cashTotal) : ""
             );
             setMethod("cash");
             setPayError(null);
@@ -561,7 +596,8 @@ export default function POSPage() {
         className="mb-4"
         actions={
           <>
-            {branches.length > 1 && (!user?.branch_id || !branches.some((b) => b.id === Number(user.branch_id))) && (
+            {/* The server sends only the branches where this user may sell */}
+            {branches.length > 1 && (
               <Select
                 className="min-w-[180px]"
                 value={branchId ?? ""}
@@ -835,12 +871,18 @@ export default function POSPage() {
           )}
           <div className="rounded-lg bg-primary-50 p-4 text-center">
             <p className="text-xs font-medium uppercase tracking-wide text-primary-700">
-              {t("common.total")}
+              {t(toPay === displayTotal ? "common.total" : "pos.toPay")}
             </p>
 
             <p className="mt-1 text-3xl font-semibold text-primary-700 tabular">
-              {fmt.currency(total)}
+              {money.formatDisplay(toPay)}
             </p>
+
+            {toPay !== displayTotal && (
+              <p className="mt-1 text-xs text-fg-secondary tabular">
+                {t("common.total")} {money.formatDisplay(displayTotal)} · {t("pos.cashRounding")} {money.formatDisplay(cashDiff, { sign: true })}
+              </p>
+            )}
 
             {money.display !== money.base && (
               <p className="mt-1 text-xs text-fg-muted tabular">
@@ -943,6 +985,16 @@ export default function POSPage() {
           )}
         </div>
       </Modal>
+
+      {approvalOpen && (
+        <ApprovalDialog
+          branchId={branchId}
+          discount={discountTooHigh ? discountPct : 0}
+          wholesale={wholesaleNotAllowed}
+          onClose={() => setApprovalOpen(false)}
+          onApproved={(given) => setApproval({ ...given, branch_id: branchId })}
+        />
+      )}
 
       {refundOpen && <RefundLookup onClose={() => setRefundOpen(false)} onSaved={loadProducts} />}
 

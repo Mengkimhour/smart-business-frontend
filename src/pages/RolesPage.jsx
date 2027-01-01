@@ -20,6 +20,7 @@ const roleFormConfig = {
         fields: [
           { name: "name", labelKey: "common.name", type: "text", required: true, col: 2 },
           { name: "description", labelKey: "roles.description", type: "textarea", col: 2 },
+          { name: "max_discount_percent", labelKey: "roles.maxDiscount", type: "number", min: 0, max: 100, step: 0.01, col: 2, hintKey: "roles.maxDiscountHint" },
         ],
       },
     ],
@@ -193,6 +194,7 @@ export default function RolesPage() {
                   description={selected.description}
                   action={
                     <>
+                      {selected.max_discount_percent != null && <Badge variant="neutral">{t("roles.discountUpTo", { percent: Number(selected.max_discount_percent) })}</Badge>}
                       {selected.system && <Badge variant="neutral">{t("roles.systemRole")}</Badge>}
                       {canUpdate && (
                         <Button variant="outline" size="sm" icon onClick={() => setModal({ mode: "edit", row: selected })} aria-label={t("common.edit")}>

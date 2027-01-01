@@ -74,6 +74,18 @@ export function Receipt({ sale }) {
           <dt>{t("common.total")}</dt>
           <dd className="tabular">{sale.total_in_currency != null ? formatAmount(sale.total_in_currency, sale.currency) : price(sale.total)}</dd>
         </div>
+        {!!sale.cash_rounding && (
+          <>
+            <div className="flex justify-between text-fg-secondary">
+              <dt>{t("pos.cashRounding")}</dt>
+              <dd className="tabular">{formatAmount(sale.cash_rounding, sale.currency, { sign: true })}</dd>
+            </div>
+            <div className="flex justify-between font-semibold text-fg">
+              <dt>{t("pos.toPay")}</dt>
+              <dd className="tabular">{formatAmount(sale.payable_in_currency, sale.currency)}</dd>
+            </div>
+          </>
+        )}
         <div className="flex justify-between text-fg-secondary">
           <dt>{t("common.paymentMethod")}</dt>
           <dd>{t(METHOD[sale.payment_method] || "common.cash")}</dd>

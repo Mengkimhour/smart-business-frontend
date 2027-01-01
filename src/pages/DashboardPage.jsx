@@ -60,7 +60,7 @@ export default function DashboardPage() {
   /* Resolve card registry + live KPI data + user appearance into StatCard props */
   const allCards = useMemo(
     () =>
-      DASHBOARD_CARDS.map((def) => {
+      DASHBOARD_CARDS.filter((def) => !def.cost || can("products.cost")).map((def) => {
         const k = data?.kpis?.[def.kpi];
         const style = layout.styles[def.id] || {};
         const base = {
