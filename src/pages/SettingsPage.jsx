@@ -1,6 +1,6 @@
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Building2, SlidersHorizontal, Bell, Lock, Database, RotateCcw, Sun, Moon, Monitor, UserCircle2, Sparkles } from "lucide-react";
+import { Building2, SlidersHorizontal, Bell, Lock, Database, RotateCcw, Sun, Moon, Monitor, UserCircle2 } from "lucide-react";
 import { cn } from "../utils/cn.js";
 import { useI18n } from "../i18n/index.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
@@ -8,17 +8,19 @@ import { useTheme } from "../context/ThemeContext.jsx";
 import { useSettings } from "../context/SettingsContext.jsx";
 import { useCurrency } from "../context/CurrencyContext.jsx";
 import { CURRENCIES, formatAmount, normalizeRate } from "../services/currency.js";
-import { api, errorKey, USE_MOCK, API_URL } from "../services/api.js";
-import { useLocalStorage } from "../hooks/index.js";
+import { api, errorMessage, fieldErrors, USE_MOCK, API_URL } from "../services/api.js";
+import { useAsync, useLocalStorage } from "../hooks/index.js";
+import { MIN_PASSWORD } from "../config/security.js";
 import { PageHeader } from "../components/layout/PageHeader.jsx";
 import { BrandMark } from "../components/layout/Brand.jsx";
 import { ImageInput } from "../components/ui/ImageInput.jsx";
-import { Button, Card, CardHeader, CardContent, CardFooter, Field, Input, Select, Textarea, Switch, RadioGroup, Tabs, Alert, Badge, ConfirmDialog, useToast } from "../components/ui/index.js";
+import { Button, Card, CardHeader, CardContent, CardFooter, Field, Input, Select, Textarea, Switch, RadioGroup, Tabs, Alert, Badge, ConfirmDialog, ErrorState, Skeleton, useToast } from "../components/ui/index.js";
 
 const TABS = ["profile", "general", "appearance", "notifications", "security", "data"];
 
+
 /* ---------------- Profile ---------------- */
-function ProfileTab() {
+export function ProfileTab() {
   const { t } = useI18n();
   const { user, setUser } = useAuth();
   const toast = useToast();
@@ -40,13 +42,12 @@ function ProfileTab() {
     setSaving(true);
     try {
       const updated = await api.updateProfile({ name: form.name.trim(), phone: form.phone, avatar: form.avatar });
-      if (updated.avatar && !updated.avatar.startsWith("data:")) {
-        updated.avatar = `${updated.avatar}${updated.avatar.includes("?") ? "&" : "?"}t=${Date.now()}`;
-      }
       setUser((u) => ({ ...u, ...updated }));
+      set("avatar", updated.avatar || "");
       toast.success(t("settings.profileSaved"));
     } catch (err) {
-      toast.error(t(errorKey(err)));
+      setErrors(fieldErrors(err, t));
+      toast.error(errorMessage(err, t));
     } finally {
       setSaving(false);
     }
@@ -89,9 +90,9 @@ function ProfileTab() {
 }
 
 /* ---------------- General (business + currency) ---------------- */
-function GeneralTab({ canEdit }) {
+function GeneralTab({ canEdit, canEditMoney, settings, onSaved }) {
   const { t } = useI18n();
-  const { settings, update } = useSettings();
+  const { update } = useSettings();
   const toast = useToast();
   const [form, setForm] = useState(settings);
   const [errors, setErrors] = useState({});
@@ -99,6 +100,7 @@ function GeneralTab({ canEdit }) {
   useEffect(() => setForm(settings), [settings]);
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const rate = normalizeRate(form.exchange_rate);
+  const text = (k) => (form[k] || "").trim();
 
   const submit = async (e) => {
     e.preventDefault();
@@ -106,14 +108,29 @@ function GeneralTab({ canEdit }) {
     if (!form.business_name?.trim()) errs.business_name = t("validation.required");
     if (form.business_email && !/^\S+@\S+\.\S+$/.test(form.business_email)) errs.business_email = t("validation.email");
     if (!(Number(form.exchange_rate) > 0)) errs.exchange_rate = t("validation.number");
+    if (!(Number(form.tax_rate) >= 0 && Number(form.tax_rate) <= 100)) errs.tax_rate = t("validation.max", { max: 100 });
+    if (Number(form.low_stock_threshold) > 1000000) errs.low_stock_threshold = t("validation.max", { max: "1,000,000" });
     setErrors(errs);
     if (Object.keys(errs).length) return;
     setSaving(true);
     try {
-      await update({ ...form, business_name: form.business_name.trim(), business_subtitle: (form.business_subtitle || "").trim(), base_currency: "USD", exchange_rate: Number(form.exchange_rate), tax_rate: Number(form.tax_rate) || 0, low_stock_threshold: Number(form.low_stock_threshold) || 0 });
+      const saved = await update({
+        business_name: text("business_name"),
+        business_subtitle: text("business_subtitle"),
+        business_logo: form.business_logo || null,
+        business_email: text("business_email") || null,
+        business_phone: text("business_phone"),
+        business_address: text("business_address"),
+        receipt_footer: text("receipt_footer"),
+        low_stock_threshold: Number(form.low_stock_threshold) || 0,
+        // The rate and the tax change every price: only for users with that permission
+        ...(canEditMoney ? { currency: form.currency, exchange_rate: Number(form.exchange_rate), tax_rate: Number(form.tax_rate) || 0, cash_rounding_increment: Number(form.cash_rounding_increment) || 0, cash_rounding_method: form.cash_rounding_method || "nearest" } : {}),
+      });
+      onSaved(saved);
       toast.success(t("settings.saved"));
     } catch (err) {
-      toast.error(t(errorKey(err)));
+      setErrors(fieldErrors(err, t));
+      toast.error(errorMessage(err, t));
     } finally {
       setSaving(false);
     }
@@ -161,10 +178,10 @@ function GeneralTab({ canEdit }) {
           <Field label={t("settings.businessAddress")} htmlFor="s-address" className="sm:col-span-2 xl:col-span-3">
             <Textarea id="s-address" rows={2} value={form.business_address || ""} onChange={(e) => set("business_address", e.target.value)} disabled={!canEdit} />
           </Field>
-          <Field label={t("settings.taxRate")} htmlFor="s-tax">
-            <Input id="s-tax" type="number" min={0} max={100} step="0.1" value={form.tax_rate ?? ""} onChange={(e) => set("tax_rate", e.target.value)} disabled={!canEdit} />
+          <Field label={t("settings.taxRate")} htmlFor="s-tax" error={errors.tax_rate}>
+            <Input id="s-tax" type="number" min={0} max={100} step="0.01" value={form.tax_rate ?? ""} onChange={(e) => set("tax_rate", e.target.value)} disabled={!canEditMoney} error={!!errors.tax_rate} />
           </Field>
-          <Field label={t("settings.lowStockThreshold")} htmlFor="s-low">
+          <Field label={t("settings.lowStockThreshold")} htmlFor="s-low" error={errors.low_stock_threshold}>
             <Input id="s-low" type="number" min={0} step={1} value={form.low_stock_threshold ?? ""} onChange={(e) => set("low_stock_threshold", e.target.value)} disabled={!canEdit} />
           </Field>
           <Field label={t("settings.receiptFooter")} htmlFor="s-footer">
@@ -182,16 +199,45 @@ function GeneralTab({ canEdit }) {
 
       <Card>
         <CardHeader title={t("settings.currencySection")} description={t("settings.baseCurrencyHint")} />
+        {canEdit && !canEditMoney && (
+          <Alert variant="info" className="mx-5 mt-4">
+            {t("settings.financialOnly")}
+          </Alert>
+        )}
         <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           <Field label={t("settings.baseCurrency")} htmlFor="s-base">
             <Input id="s-base" value={`$ USD — ${t("currency.usd")}`} readOnly />
           </Field>
           <Field label={t("settings.displayCurrency")} htmlFor="s-currency" hint={t("settings.displayCurrencyHint")}>
-            <Select id="s-currency" value={form.currency || "USD"} onChange={(e) => set("currency", e.target.value)} disabled={!canEdit} options={currencyOptions} />
+            <Select id="s-currency" value={form.currency || "USD"} onChange={(e) => set("currency", e.target.value)} disabled={!canEditMoney} options={currencyOptions} />
           </Field>
           <Field label={t("settings.exchangeRate")} htmlFor="s-rate" required error={errors.exchange_rate} hint={t("settings.exchangeRateHint", { example: `$1.00 = ${formatAmount(rate, "KHR")} · $10.00 = ${formatAmount(rate * 10, "KHR")}` })}>
-            <Input id="s-rate" type="number" inputMode="decimal" min={1} step={1} addonLeft="៛" value={form.exchange_rate ?? ""} onChange={(e) => set("exchange_rate", e.target.value)} disabled={!canEdit} error={!!errors.exchange_rate} />
+            <Input id="s-rate" type="number" inputMode="decimal" min={1} step={1} addonLeft="៛" value={form.exchange_rate ?? ""} onChange={(e) => set("exchange_rate", e.target.value)} disabled={!canEditMoney} error={!!errors.exchange_rate} />
           </Field>
+          <Field label={t("settings.cashRounding")} htmlFor="s-rounding" error={errors.cash_rounding_increment} hint={t("settings.cashRoundingHint")}>
+            <Select
+              id="s-rounding"
+              value={String(form.cash_rounding_increment ?? 0)}
+              onChange={(e) => set("cash_rounding_increment", e.target.value)}
+              disabled={!canEditMoney}
+              options={[{ value: "0", label: t("settings.noRounding") }, ...[50, 100, 500, 1000].map((n) => ({ value: String(n), label: formatAmount(n, "KHR") }))]}
+            />
+          </Field>
+          {Number(form.cash_rounding_increment) > 0 && (
+            <Field label={t("settings.roundingMethod")} htmlFor="s-rounding-method" error={errors.cash_rounding_method}>
+              <Select
+                id="s-rounding-method"
+                value={form.cash_rounding_method || "nearest"}
+                onChange={(e) => set("cash_rounding_method", e.target.value)}
+                disabled={!canEditMoney}
+                options={[
+                  { value: "nearest", label: t("settings.roundNearest") },
+                  { value: "down", label: t("settings.roundDown") },
+                  { value: "up", label: t("settings.roundUp") },
+                ]}
+              />
+            </Field>
+          )}
         </CardContent>
         {canEdit && (
           <CardFooter>
@@ -206,7 +252,7 @@ function GeneralTab({ canEdit }) {
 }
 
 /* ---------------- Preferences ---------------- */
-function PreferencesTab() {
+export function PreferencesTab() {
   const { t, lang, setLang, languages } = useI18n();
   const { theme, setTheme } = useTheme();
   const money = useCurrency();
@@ -255,9 +301,9 @@ function PreferencesTab() {
 }
 
 /* ---------------- Notifications ---------------- */
-function NotificationsTab({ canEdit }) {
+function NotificationsTab({ canEdit, settings, onSaved }) {
   const { t } = useI18n();
-  const { settings, update } = useSettings();
+  const { update } = useSettings();
   const toast = useToast();
   const [form, setForm] = useState(settings);
   const [saving, setSaving] = useState(false);
@@ -265,10 +311,11 @@ function NotificationsTab({ canEdit }) {
   const save = async () => {
     setSaving(true);
     try {
-      await update({ notify_low_stock: !!form.notify_low_stock, notify_orders: !!form.notify_orders, notify_reports: !!form.notify_reports });
+      const saved = await update({ notify_low_stock: !!form.notify_low_stock, notify_orders: !!form.notify_orders, notify_reports: !!form.notify_reports });
+      onSaved(saved);
       toast.success(t("settings.saved"));
     } catch (err) {
-      toast.error(t(errorKey(err)));
+      toast.error(errorMessage(err, t));
     } finally {
       setSaving(false);
     }
@@ -300,7 +347,7 @@ function NotificationsTab({ canEdit }) {
 }
 
 /* ---------------- Security ---------------- */
-function SecurityTab() {
+export function SecurityTab() {
   const { t } = useI18n();
   const toast = useToast();
   const [form, setForm] = useState({ current: "", next: "", confirm: "" });
@@ -313,7 +360,7 @@ function SecurityTab() {
     const errs = {};
     if (!form.current) errs.current = t("validation.required");
     if (!form.next) errs.next = t("validation.required");
-    else if (form.next.length < 6) errs.next = t("validation.minLength", { min: 6 });
+    else if (form.next.length < MIN_PASSWORD) errs.next = t("validation.minLength", { min: MIN_PASSWORD });
     if (form.next !== form.confirm) errs.confirm = t("validation.passwordMatch");
     setErrors(errs);
     if (Object.keys(errs).length) return;
@@ -323,8 +370,9 @@ function SecurityTab() {
       toast.success(t("settings.passwordChanged"));
       setForm({ current: "", next: "", confirm: "" });
     } catch (err) {
-      if (err?.status === 422) setErrors({ current: t("auth.invalidCredentials") });
-      else toast.error(t(errorKey(err)));
+      const fields = fieldErrors(err, t);
+      setErrors({ current: fields.current_password, next: fields.new_password });
+      if (!fields.current_password && !fields.new_password) toast.error(errorMessage(err, t));
     } finally {
       setSaving(false);
     }
@@ -333,7 +381,7 @@ function SecurityTab() {
   return (
     <form onSubmit={submit} noValidate>
       <Card>
-        <CardHeader title={t("settings.changePassword")} />
+        <CardHeader title={t("settings.changePassword")} description={t("settings.changePasswordHint")} />
         <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           <Field label={t("settings.currentPassword")} htmlFor="pw-current" required error={errors.current}>
             <Input id="pw-current" type="password" autoComplete="current-password" value={form.current} onChange={(e) => set("current", e.target.value)} error={!!errors.current} />
@@ -369,7 +417,7 @@ function DataTab({ canEdit }) {
       toast.success(t("settings.resetDone"));
       setTimeout(() => window.location.reload(), 600);
     } catch (err) {
-      toast.error(t(errorKey(err)));
+      toast.error(errorMessage(err, t));
       setBusy(false);
     }
   };
@@ -417,6 +465,12 @@ export default function SettingsPage() {
   const initial = TABS.includes(params.get("tab")) ? params.get("tab") : "general";
   const [tab, setTab] = useState(initial);
   const canEdit = can("settings.update");
+  const canEditMoney = canEdit && can("settings.financial");
+  const { data: settings, error, reload, setData } = useAsync(() => api.getSettings(), []);
+  const business = (content) => {
+    if (error) return <Card><ErrorState error={error} onRetry={reload} /></Card>;
+    return settings ? content() : <Skeleton className="h-96 w-full rounded-lg" />;
+  };
 
   useEffect(() => {
     const p = params.get("tab");
@@ -465,9 +519,9 @@ export default function SettingsPage() {
         </Card>
         <div className="min-w-0">
           {tab === "profile" && <ProfileTab />}
-          {tab === "general" && <GeneralTab canEdit={canEdit} />}
+          {tab === "general" && business(() => <GeneralTab canEdit={canEdit} canEditMoney={canEditMoney} settings={settings} onSaved={setData} />)}
           {tab === "appearance" && <PreferencesTab />}
-          {tab === "notifications" && <NotificationsTab canEdit={canEdit} />}
+          {tab === "notifications" && business(() => <NotificationsTab canEdit={canEdit} settings={settings} onSaved={setData} />)}
           {tab === "security" && <SecurityTab />}
           {tab === "data" && <DataTab canEdit={canEdit} />}
         </div>

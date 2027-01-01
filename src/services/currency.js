@@ -29,7 +29,8 @@ export function normalizeRate(rate) {
 export function roundTo(value, decimals = 2) {
   const n = Number(value) || 0;
   const f = 10 ** decimals;
-  const r = Math.round((Math.abs(n) + Number.EPSILON) * f) / f;
+  // 1.005 * 100 is 100.49999999999999 in floating point; 15 digits give 100.5 again
+  const r = Math.round(Number((Math.abs(n) * f).toPrecision(15))) / f;
   return n < 0 && r !== 0 ? -r : r;
 }
 

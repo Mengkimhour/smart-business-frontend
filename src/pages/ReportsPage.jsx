@@ -1,17 +1,20 @@
 import { useState } from "react";
 import { BarChart, Bar, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from "recharts";
-import { Download, DollarSign, ShoppingCart, Boxes, Receipt, TrendingUp, Percent, Wallet, PackageX, FileText, FileImage, Table } from "lucide-react";
+import { Coins, Download, DollarSign, ShoppingCart, Boxes, Receipt, TrendingUp, Percent, Wallet, PackageX, Undo2, FileText, FileType, Table } from "lucide-react";
 import { useI18n } from "../i18n/index.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { useFormat } from "../context/CurrencyContext.jsx";
-import { api } from "../services/api.js";
+import { useSettings } from "../context/SettingsContext.jsx";
+import { api, errorMessage } from "../services/api.js";
+import { formatAmount } from "../services/currency.js";
 import { useAsync } from "../hooks/index.js";
-import { downloadCsv } from "../utils/format.js";
+import { downloadFile, printHtml, reportTable, toCsvText, toExcelXml, toHtmlDocument } from "../utils/reportExport.js";
+import { useLookups } from "../components/data-display/ResourcePage.jsx";
 import { PageHeader } from "../components/layout/PageHeader.jsx";
 import { StatCard } from "../components/data-display/StatCard.jsx";
 import { StatusBadge } from "../components/data-display/StatusBadge.jsx";
 import { ChartTooltip, useAxisLabel, useChart } from "../components/data-display/charts.jsx";
-import { Button, Card, CardHeader, CardContent, Tabs, Skeleton, ErrorState, EmptyState, DateRangePicker, useToast } from "../components/ui/index.js";
+import { Button, Card, CardHeader, CardContent, Tabs, Skeleton, ErrorState, EmptyState, DateRangePicker, Select, rangeLabel, useToast } from "../components/ui/index.js";
 
 function SimpleTable({ columns, rows, emptyTitle }) {
   if (!rows?.length) return <EmptyState compact title={emptyTitle} />;
@@ -43,154 +46,54 @@ function SimpleTable({ columns, rows, emptyTitle }) {
   );
 }
 
+const TAB_LABELS = { sales: "reports.sales", profit: "reports.profit", inventory: "reports.inventory", expenses: "reports.expensesTab" };
+const EXPORTS = [
+  { key: "csv", label: "CSV", icon: Download },
+  { key: "excel", label: "Excel", icon: Table },
+  { key: "pdf", label: "PDF", icon: FileText },
+  { key: "doc", label: "Word", icon: FileType },
+];
+
 export default function ReportsPage() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const { settings } = useSettings();
   const fmt = useFormat();
   const { can } = useAuth();
+  const seesCost = can("products.cost");
   const toast = useToast();
   const axisLabel = useAxisLabel();
   const chart = useChart();
   const [tab, setTab] = useState("sales");
   const [range, setRange] = useState({ key: "last30" });
-  const { data, loading, error, reload } = useAsync(() => api.reports({ range: range.key, from: range.from, to: range.to }), [range.key, range.from, range.to]);
+  const [branchId, setBranchId] = useState("");
+  const [exporting, setExporting] = useState(null);
+  const { data: lookups } = useLookups(["branches"]);
+  const branches = lookups.branches || [];
+  const branchName = branches.find((b) => String(b.id) === branchId)?.name || t("dashboard.allBranches");
+  const params = { range: range.key, from: range.from, to: range.to, branch_id: branchId || undefined };
+  const { data, loading, error, reload } = useAsync(() => api.reports(params), [range.key, range.from, range.to, branchId]);
 
-  const exportCsv = () => {
-    if (!data) return;
-    const m = fmt.money;
-    const cur = m.display;
-    const map = {
-      sales: data.sales.series.map((s) => ({ date: s.date, revenue: m.fromBase(s.revenue), orders: s.orders, currency: cur })),
-      profit: data.profit.series.map((s) => ({ date: s.date, revenue: m.fromBase(s.revenue), cogs: m.fromBase(s.cogs), profit: m.fromBase(s.profit), currency: cur })),
-      inventory: data.inventory.byCategory.map((c) => ({ category: c.name, units: c.units, value: m.fromBase(c.value), currency: cur })),
-      expenses: data.expenses.list.map((e) => ({ reference: e.reference, date: e.date, category: e.category, amount: m.fromBase(e.amount, { rate: e.exchange_rate }), currency: cur, status: e.status })),
-    };
-    downloadCsv(`report-${tab}-${range.key}.csv`, map[tab]);
-    toast.success(t("reports.exported"));
-  };
+  const period = [rangeLabel(range, t, fmt), data?.period && `${fmt.date(data.period.from)} – ${fmt.date(data.period.to)}`, branchName, fmt.money.display].filter(Boolean).join(" · ");
 
-  const getReportData = () => {
-    if (!data) return null;
-    const m = fmt.money;
-    const cur = m.display;
-    const reportTitle = t(`reports.${tab}`);
-    const dateRange = range.key === "last30" ? "Last 30 days" : range.key === "thisMonth" ? "This Month" : range.key === "lastMonth" ? "Last Month" : `${range.from || ""} - ${range.to || ""}`;
-
-    let rows = [];
-    let headers = [];
-
-    if (tab === "sales") {
-      headers = [t("common.date"), t("reports.revenue"), t("reports.orders")];
-      rows = data.sales.series.map((s) => [s.date, m.fromBase(s.revenue), s.orders]);
-    } else if (tab === "profit") {
-      headers = [t("common.date"), t("reports.revenue"), t("reports.cogs"), t("dashboard.profit")];
-      rows = data.profit.series.map((s) => [s.date, m.fromBase(s.revenue), m.fromBase(s.cogs), m.fromBase(s.profit)]);
-    } else if (tab === "inventory") {
-      headers = [t("common.category"), t("inventory.totalUnits"), t("inventory.stockValue")];
-      rows = data.inventory.byCategory.map((c) => [c.name, c.units, m.fromBase(c.value)]);
-    } else if (tab === "expenses") {
-      headers = [t("common.reference"), t("common.date"), t("common.category"), t("common.amount"), t("common.status")];
-      rows = data.expenses.list.map((e) => [e.reference, e.date, e.category, m.fromBase(e.amount, { rate: e.exchange_rate }), e.status]);
+  const runExport = async (format) => {
+    setExporting(format);
+    try {
+      // The server checks the export permission and sends every expense, not only the last ones
+      const full = await api.reportsExport(params);
+      const table = reportTable(tab, full, { t, money: fmt.money.fromBase });
+      const title = `${t("reports.title")} – ${t(TAB_LABELS[tab])}`;
+      const page = () => toHtmlDocument(table, { title, subtitle: period, footnote: t("reports.generatedBy", { business: settings.business_name, date: fmt.dateTime(new Date()) }), lang });
+      const name = `report-${tab}-${range.key}`;
+      if (format === "csv") downloadFile(`${name}.csv`, `\uFEFF${toCsvText(table)}`, "text/csv;charset=utf-8");
+      if (format === "excel") downloadFile(`${name}.xls`, toExcelXml(table, t(TAB_LABELS[tab])), "application/vnd.ms-excel");
+      if (format === "doc") downloadFile(`${name}.doc`, page(), "application/msword");
+      if (format === "pdf") printHtml(page());
+      else toast.success(t("reports.exported"));
+    } catch (err) {
+      toast.error(errorMessage(err, t));
+    } finally {
+      setExporting(null);
     }
-
-    return { reportTitle, dateRange, headers, rows, currency: cur };
-  };
-
-  const exportPdf = () => {
-    const rd = getReportData();
-    if (!rd) return;
-
-    const htmlContent = [
-      "<!DOCTYPE html><html><head><meta charset='UTF-8'><style>",
-      "body{font-family:Arial,sans-serif;padding:40px;color:#333}",
-      "h1{color:#2d4a9e;border-bottom:2px solid #2d4a9e;padding-bottom:10px}",
-      ".meta{color:#666;margin-bottom:20px}",
-      "table{width:100%;border-collapse:collapse;margin-top:20px}",
-      "th{background:#2d4a9e;color:white;padding:12px;text-align:left;font-size:12px}",
-      "td{padding:10px 12px;border-bottom:1px solid #ddd;font-size:12px}",
-      "tr:nth-child(even){background:#f9f9f9}",
-      ".footer{margin-top:30px;color:#999;font-size:10px;text-align:center}",
-      "</style></head><body>",
-      "<h1>" + rd.reportTitle + "</h1>",
-      "<p class='meta'>" + rd.dateRange + " | " + rd.currency + "</p>",
-      "<table><thead><tr>" + rd.headers.map(function(h) { return "<th>" + h + "</th>"; }).join("") + "</tr></thead>",
-      "<tbody>" + rd.rows.map(function(row) { return "<tr>" + row.map(function(cell) { return "<td>" + cell + "</td>"; }).join("") + "</tr>"; }).join("") + "</tbody></table>",
-      "<p class='footer'>Generated by Smart Business System</p></body></html>"
-    ].join("");
-
-    var blob = new Blob([htmlContent], { type: "text/html" });
-    var url = URL.createObjectURL(blob);
-    var printWindow = window.open(url, "_blank");
-    if (printWindow) {
-      printWindow.onload = function() {
-        printWindow.print();
-      };
-    }
-    toast.success(t("reports.exported"));
-  };
-
-  const exportDoc = () => {
-    var rd = getReportData();
-    if (!rd) return;
-
-    var htmlContent = [
-      "<!DOCTYPE html><html><head><meta charset='UTF-8'><style>",
-      "body{font-family:'Times New Roman',serif;padding:40px;color:#000}",
-      "h1{text-align:center;border-bottom:3px double #000;padding-bottom:15px}",
-      ".meta{text-align:center;color:#444;margin-bottom:30px}",
-      "table{width:100%;border-collapse:collapse;margin-top:20px}",
-      "th{background:#000;color:white;padding:12px;text-align:left;border:1px solid #000}",
-      "td{padding:10px 12px;border:1px solid #ccc}",
-      "tr:nth-child(even){background:#f5f5f5}",
-      ".footer{margin-top:40px;text-align:center;color:#666;font-style:italic;font-size:11px}",
-      "</style></head><body>",
-      "<h1>" + rd.reportTitle + "</h1>",
-      "<p class='meta'>Period: " + rd.dateRange + " | Currency: " + rd.currency + "</p>",
-      "<table><thead><tr>" + rd.headers.map(function(h) { return "<th>" + h + "</th>"; }).join("") + "</tr></thead>",
-      "<tbody>" + rd.rows.map(function(row) { return "<tr>" + row.map(function(cell) { return "<td>" + cell + "</td>"; }).join("") + "</tr>"; }).join("") + "</tbody></table>",
-      "<p class='footer'>Smart Business System - Confidential</p></body></html>"
-    ].join("");
-
-    var blob = new Blob([htmlContent], { type: "application/msword" });
-    var url = URL.createObjectURL(blob);
-    var link = document.createElement("a");
-    link.href = url;
-    link.download = "report-" + tab + "-" + range.key + ".doc";
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    toast.success(t("reports.exported"));
-  };
-
-  const exportExcel = () => {
-    var rd = getReportData();
-    if (!rd) return;
-
-    var xmlContent = [
-      "<?xml version='1.0' encoding='UTF-8'?>",
-      "<?mso-application progid='Excel.Sheet'?>",
-      "<Workbook xmlns='urn:schemas-microsoft-com:office:spreadsheet'",
-      " xmlns:ss='urn:schemas-microsoft-com:office:spreadsheet'>",
-      "<Worksheet ss:Name='" + rd.reportTitle + "'>",
-      "<Table>",
-      "<Row>" + rd.headers.map(function(h) { return "<Cell><Data ss:Type='String'>" + h + "</Data></Cell>"; }).join("") + "</Row>",
-      rd.rows.map(function(row) {
-        return "<Row>" + row.map(function(cell) {
-          var type = typeof cell === "number" ? "Number" : "String";
-          return "<Cell><Data ss:Type='" + type + "'>" + cell + "</Data></Cell>";
-        }).join("") + "</Row>";
-      }).join(""),
-      "</Table></Worksheet></Workbook>"
-    ].join("");
-
-    var blob = new Blob([xmlContent], { type: "application/vnd.ms-excel" });
-    var url = URL.createObjectURL(blob);
-    var link = document.createElement("a");
-    link.href = url;
-    link.download = "report-" + tab + "-" + range.key + ".xls";
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    toast.success(t("reports.exported"));
   };
 
   const chartCard = (title, description, children, className = "") => (
@@ -204,6 +107,7 @@ export default function ReportsPage() {
   const p = data?.profit;
   const inv = data?.inventory;
   const ex = data?.expenses;
+  const stockTitle = t(seesCost ? "reports.stockByCategory" : "reports.unitsByCategory");
 
   return (
     <>
@@ -212,13 +116,15 @@ export default function ReportsPage() {
         description={t("reports.subtitle")}
         actions={
           <>
+            {branches.length > 1 && <Select className="min-w-[160px]" value={branchId} onChange={(e) => setBranchId(e.target.value)} placeholder={t("dashboard.allBranches")} options={branches.map((b) => ({ value: b.id, label: b.name }))} aria-label={t("common.branch")} />}
             <DateRangePicker value={range} onChange={setRange} size="md" />
             {can("reports.export") && (
-              <div className="flex gap-2">
-                <Button variant="outline" leftIcon={Download} onClick={exportCsv} disabled={!data} size="sm">CSV</Button>
-                <Button variant="outline" leftIcon={Table} onClick={exportExcel} disabled={!data} size="sm">Excel</Button>
-                <Button variant="outline" leftIcon={FileText} onClick={exportPdf} disabled={!data} size="sm">PDF</Button>
-                <Button variant="outline" leftIcon={FileImage} onClick={exportDoc} disabled={!data} size="sm">DOC</Button>
+              <div className="flex flex-wrap gap-2">
+                {EXPORTS.map((e) => (
+                  <Button key={e.key} variant="outline" leftIcon={e.icon} onClick={() => runExport(e.key)} loading={exporting === e.key} disabled={!data || !!exporting} size="sm" aria-label={`${t("common.export")} ${e.label}`}>
+                    {e.label}
+                  </Button>
+                ))}
               </div>
             )}
           </>
@@ -230,7 +136,7 @@ export default function ReportsPage() {
         onChange={setTab}
         tabs={[
           { key: "sales", label: t("reports.sales"), icon: ShoppingCart },
-          { key: "profit", label: t("reports.profit"), icon: TrendingUp },
+          ...(seesCost ? [{ key: "profit", label: t("reports.profit"), icon: TrendingUp }] : []),
           { key: "inventory", label: t("reports.inventory"), icon: Boxes },
           { key: "expenses", label: t("reports.expensesTab"), icon: Receipt },
         ]}
@@ -238,15 +144,19 @@ export default function ReportsPage() {
 
       {error ? (
         <Card>
-          <ErrorState onRetry={reload} />
+          <ErrorState error={error} onRetry={reload} />
         </Card>
       ) : tab === "sales" ? (
         <div className="space-y-4">
           <div className="stagger grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <StatCard loading={loading} label={t("reports.revenue")} value={fmt.currency(s?.revenue)} icon={DollarSign} />
+            <StatCard loading={loading} label={t("reports.revenue")} value={fmt.currency(s?.revenue)} icon={DollarSign} hint={t("reports.revenueHint")} />
             <StatCard loading={loading} label={t("reports.orders")} value={fmt.number(s?.orders)} icon={ShoppingCart} tone="info" />
             <StatCard loading={loading} label={t("reports.unitsSold")} value={fmt.number(s?.unitsSold)} icon={Boxes} tone="success" />
             <StatCard loading={loading} label={t("dashboard.avgOrder")} value={fmt.currency(s?.avgOrder)} icon={Receipt} tone="neutral" />
+            <StatCard loading={loading} label={t("reports.taxCollected")} value={fmt.currency(s?.tax)} icon={Percent} tone="neutral" hint={t("reports.taxHint")} />
+            <StatCard loading={loading} label={t("reports.refunds")} value={fmt.currency(s?.refunds)} icon={Undo2} tone="danger" hint={s ? `${t("reports.refundCount")}: ${fmt.number(s.refundCount)}` : undefined} />
+            <StatCard loading={loading} label={t("reports.collected")} value={fmt.currency(s?.collected)} icon={Wallet} tone="success" hint={t("reports.collectedHint")} />
+            {!!s?.cashRoundingRiel && <StatCard label={t("pos.cashRounding")} value={formatAmount(s.cashRoundingRiel, "KHR", { sign: true })} icon={Coins} tone="neutral" hint={t("reports.cashRoundingHint")} />}
           </div>
           {chartCard(
             t("reports.salesTrend"),
@@ -283,7 +193,7 @@ export default function ReportsPage() {
                     },
                     { key: "qty", header: t("reports.unitsSold"), align: "right", render: (r) => fmt.number(r.qty) },
                     { key: "revenue", header: t("reports.revenue"), align: "right", className: "font-medium", render: (r) => fmt.currency(r.revenue) },
-                    { key: "profit", header: t("dashboard.profit"), align: "right", render: (r) => <span className="text-success-dark">{fmt.currency(r.profit)}</span> },
+                    ...(seesCost ? [{ key: "profit", header: t("dashboard.profit"), align: "right", render: (r) => <span className="text-success-dark">{fmt.currency(r.profit)}</span> }] : []),
                   ]}
                 />
               )}
@@ -314,7 +224,7 @@ export default function ReportsPage() {
             <StatCard loading={loading} label={t("reports.grossProfit")} value={fmt.currency(p?.grossProfit)} icon={TrendingUp} tone="success" />
             <StatCard loading={loading} label={t("reports.totalExpenses")} value={fmt.currency(p?.expenses)} icon={Wallet} tone="danger" />
             <StatCard loading={loading} label={t("reports.netProfit")} value={fmt.currency(p?.netProfit)} icon={DollarSign} tone={p?.netProfit >= 0 ? "success" : "danger"} />
-            <StatCard loading={loading} label={t("reports.margin")} value={fmt.percent(p?.margin)} icon={Percent} tone="info" />
+            <StatCard loading={loading} label={t("reports.margin")} value={fmt.percent(p?.margin, { signed: true })} icon={Percent} tone="info" />
           </div>
           {chartCard(
             t("reports.profitTrend"),
@@ -345,27 +255,31 @@ export default function ReportsPage() {
       ) : tab === "inventory" ? (
         <div className="space-y-4">
           <div className="stagger grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <StatCard loading={loading} label={t("inventory.stockValue")} value={fmt.currency(inv?.stockValue)} icon={DollarSign} hint={inv ? `${t("products.sellingPrice")}: ${fmt.currency(inv.retailValue)}` : undefined} />
+            {seesCost ? (
+              <StatCard loading={loading} label={t("inventory.stockValue")} value={fmt.currency(inv?.stockValue)} icon={DollarSign} hint={inv ? `${t("products.sellingPrice")}: ${fmt.currency(inv.retailValue)}` : undefined} />
+            ) : (
+              <StatCard loading={loading} label={t("inventory.retailValue")} value={fmt.currency(inv?.retailValue)} icon={DollarSign} />
+            )}
             <StatCard loading={loading} label={t("inventory.totalUnits")} value={fmt.number(inv?.totalUnits)} icon={Boxes} tone="info" />
             <StatCard loading={loading} label={t("dashboard.lowStock")} value={fmt.number(inv?.lowStock)} icon={TrendingUp} tone="warning" />
             <StatCard loading={loading} label={t("inventory.outOfStockCount")} value={fmt.number(inv?.outOfStock)} icon={PackageX} tone="danger" />
           </div>
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
             {chartCard(
-              t("reports.stockByCategory"),
+              stockTitle,
               undefined,
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={inv?.byCategory} layout="vertical" margin={{ top: 4, right: 16, left: 8, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke={chart.grid} />
-                  <XAxis type="number" {...chart.axis} tickFormatter={(v) => fmt.currency(v, { compact: true })} />
+                  <XAxis type="number" {...chart.axis} tickFormatter={(v) => (seesCost ? fmt.currency(v, { compact: true }) : fmt.number(v))} />
                   <YAxis type="category" dataKey="name" {...chart.axis} width={96} />
-                  <Tooltip cursor={{ fill: chart.cursor }} content={<ChartTooltip format={{ value: "currency" }} nameMap={{ value: t("inventory.stockValue") }} />} />
-                  <Bar dataKey="value" fill={chart.primary} radius={[0, 4, 4, 0]} maxBarSize={22} />
+                  <Tooltip cursor={{ fill: chart.cursor }} content={<ChartTooltip format={{ value: "currency" }} nameMap={{ value: t("inventory.stockValue"), units: t("inventory.totalUnits") }} />} />
+                  <Bar dataKey={seesCost ? "value" : "units"} fill={chart.primary} radius={[0, 4, 4, 0]} maxBarSize={22} />
                 </BarChart>
               </ResponsiveContainer>
             )}
             <Card>
-              <CardHeader title={t("reports.stockByCategory")} />
+              <CardHeader title={stockTitle} />
               {loading ? (
                 <Skeleton className="m-5 h-48" />
               ) : (
@@ -375,7 +289,7 @@ export default function ReportsPage() {
                   columns={[
                     { key: "name", header: t("common.category"), className: "font-medium text-fg" },
                     { key: "units", header: t("inventory.totalUnits"), align: "right", render: (r) => fmt.number(r.units) },
-                    { key: "value", header: t("inventory.stockValue"), align: "right", className: "font-medium", render: (r) => fmt.currency(r.value) },
+                    ...(seesCost ? [{ key: "value", header: t("inventory.stockValue"), align: "right", className: "font-medium", render: (r) => fmt.currency(r.value) }] : []),
                   ]}
                 />
               )}
@@ -385,7 +299,7 @@ export default function ReportsPage() {
       ) : (
         <div className="space-y-4">
           <div className="stagger grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <StatCard loading={loading} label={t("reports.totalExpenses")} value={fmt.currency(ex?.total)} icon={Wallet} tone="danger" />
+            <StatCard loading={loading} label={t("reports.totalExpenses")} value={fmt.currency(ex?.total)} icon={Wallet} tone="danger" hint={ex?.pending ? `${t("status.pending")}: ${fmt.currency(ex.pending)}` : undefined} />
             <StatCard loading={loading} label={t("common.items")} value={fmt.number(ex?.count)} icon={Receipt} tone="neutral" />
           </div>
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
@@ -425,7 +339,7 @@ export default function ReportsPage() {
               </CardContent>
             </Card>
             <Card>
-              <CardHeader title={t("expenses.title")} />
+              <CardHeader title={t("expenses.title")} description={t("reports.latestExpenses")} />
               {loading ? (
                 <Skeleton className="m-5 h-48" />
               ) : (

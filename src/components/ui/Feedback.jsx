@@ -1,6 +1,7 @@
 import { AlertCircle, AlertTriangle, CheckCircle2, Info, Inbox, RefreshCw, X, Loader2 } from "lucide-react";
 import { cn } from "../../utils/cn.js";
 import { Button } from "./Button.jsx";
+import { errorMessage } from "../../services/apiCore.js";
 import { useI18n } from "../../i18n/index.jsx";
 
 const ALERT = {
@@ -11,6 +12,7 @@ const ALERT = {
 };
 
 export function Alert({ variant = "info", title, children, onClose, className, action }) {
+  const { t } = useI18n();
   const s = ALERT[variant] || ALERT.info;
   const Icon = s.icon;
   return (
@@ -22,7 +24,7 @@ export function Alert({ variant = "info", title, children, onClose, className, a
         {action && <div className="mt-2">{action}</div>}
       </div>
       {onClose && (
-        <button type="button" onClick={onClose} className="rounded-md p-0.5 opacity-70 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current" aria-label="Close">
+        <button type="button" onClick={onClose} className="rounded-md p-0.5 opacity-70 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current" aria-label={t("common.close")}>
           <X className="h-4 w-4" />
         </button>
       )}
@@ -79,7 +81,7 @@ export function EmptyState({ icon: Icon = Inbox, title, description, action, cla
   );
 }
 
-export function ErrorState({ title, description, onRetry, className, compact = false }) {
+export function ErrorState({ title, description, error, onRetry, className, compact = false }) {
   const { t } = useI18n();
   return (
     <div className={cn("flex flex-col items-center justify-center px-6 text-center", compact ? "py-8" : "py-14", className)} role="alert">
@@ -87,7 +89,7 @@ export function ErrorState({ title, description, onRetry, className, compact = f
         <AlertCircle className="h-6 w-6" aria-hidden="true" />
       </div>
       <h3 className="mt-4 text-base font-semibold text-fg">{title || t("common.somethingWentWrong")}</h3>
-      <p className="mt-1 max-w-sm text-sm text-fg-muted">{description || t("common.couldNotLoad")}</p>
+      <p className="mt-1 max-w-sm text-sm text-fg-muted">{description || (error ? errorMessage(error, t) : t("common.couldNotLoad"))}</p>
       {onRetry && (
         <Button variant="outline" size="sm" className="mt-5" onClick={onRetry} leftIcon={RefreshCw}>
           {t("common.tryAgain")}

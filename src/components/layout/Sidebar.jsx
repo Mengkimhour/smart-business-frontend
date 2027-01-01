@@ -60,7 +60,7 @@ export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onMobileClose
         </div>
 
         {/* Navigation */}
-        <nav className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-2" aria-label="Main navigation">
+        <nav className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-2" aria-label={t("nav.main")}>
           <ul className={cn(isCollapsed ? "space-y-1.5" : sb.compact ? "space-y-0" : "space-y-0.5")}>
             {groups.map((group) => (
               <li key={group.key}>
@@ -105,7 +105,7 @@ export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onMobileClose
       <aside
         style={{ width: collapsed ? sb.collapsedWidth : sb.width }}
         className={cn("sb-root fixed inset-y-0 left-0 z-30 hidden lg:block", sb.showBorder && "sb-divider border-r", sb.compact && "sb-compact", sb.shadow && "sb-shadow")}
-        aria-label="Sidebar"
+        aria-label={t("nav.main")}
         data-collapsed={collapsed ? "true" : "false"}
       >
         {renderNav(false)}

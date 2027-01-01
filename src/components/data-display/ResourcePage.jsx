@@ -1,9 +1,9 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Plus, MoreHorizontal, Eye, EyeOff, Pencil, Trash2, Columns3, Check } from "lucide-react";
+import { Archive, Plus, MoreHorizontal, Eye, EyeOff, Pencil, Trash2, Columns3, Check, Download } from "lucide-react";
 import { cn } from "../../utils/cn.js";
-import { toInputDate } from "../../utils/format.js";
-import { api, errorKey } from "../../services/api.js";
+import { downloadCsv, toInputDate } from "../../utils/format.js";
+import { api, errorMessage, fieldErrors } from "../../services/api.js";
 import { useI18n } from "../../i18n/index.jsx";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { useFormat, useCurrency } from "../../context/CurrencyContext.jsx";
@@ -18,38 +18,47 @@ import { SearchBar, FilterBar, ViewToggle } from "./Toolbar.jsx";
 /* Lookups (select options from other resources)                        */
 /* ------------------------------------------------------------------ */
 const lookupCache = new Map();
+// Another user may belong to another business
+window.addEventListener("sbs:auth", () => lookupCache.clear());
 
+const loadLookup = (resource) =>
+  // Everybody may read the branch names; the branch list itself needs a permission
+  resource === "branches" ? api.branchOptions() : api.list(resource, { perPage: 500, sort: { key: "name", dir: "asc" } }).then((res) => res.data);
+
+/**
+ * Options for the select fields. The last known list is shown at once and is always
+ * loaded again, so a category added a moment ago is in the list.
+ */
 export function useLookups(resources = []) {
-  const [data, setData] = useState({});
   const key = resources.join(",");
+  const fromCache = () => Object.fromEntries((key ? key.split(",") : []).filter((r) => lookupCache.has(r)).map((r) => [r, lookupCache.get(r)]));
+  const [data, setData] = useState(fromCache);
+  const alive = useRef(true);
   useEffect(() => {
-    if (!key) return undefined;
-    let active = true;
-
-    const cached = lookupCache.get(key);
-    if (cached) {
-      setData(cached);
-      return () => { active = false; };
-    }
-
-    Promise.all(
-      key.split(",").map((r) =>
-        api
-          .list(r, { perPage: 500 })
-          .then((res) => [r, res.data])
-          .catch(() => [r, []])
-      )
-    ).then((entries) => {
-      if (!active) return;
-      const result = Object.fromEntries(entries);
-      lookupCache.set(key, result);
-      setData(result);
-    });
+    alive.current = true;
     return () => {
-      active = false;
+      alive.current = false;
     };
+  }, []);
+
+  const refresh = useCallback(() => {
+    if (!key) return;
+    key.split(",").forEach((r) =>
+      loadLookup(r)
+        .then((rows) => {
+          lookupCache.set(r, rows);
+          if (alive.current) setData((d) => ({ ...d, [r]: rows }));
+        })
+        // Not allowed or no connection: keep the last known list
+        .catch(() => alive.current && setData((d) => (d[r] ? d : { ...d, [r]: [] })))
+    );
   }, [key]);
-  return data;
+
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  return { data, refresh };
 }
 
 /* ------------------------------------------------------------------ */
@@ -58,7 +67,7 @@ export function useLookups(resources = []) {
 const isEmpty = (v) => v === undefined || v === null || v === "";
 const isRequired = (f, mode) => (typeof f.required === "function" ? f.required(mode) : !!f.required);
 
-function validateFields(fields, values, t, mode) {
+function validateFields(fields, values, t, mode, money) {
   const errors = {};
   fields.forEach((f) => {
     if (f.showOn && f.showOn !== mode) return;
@@ -71,9 +80,11 @@ function validateFields(fields, values, t, mode) {
     if (f.type === "email" && !/^\S+@\S+\.\S+$/.test(String(v))) errors[f.name] = t("validation.email");
     if (f.type === "number" || f.type === "money") {
       const n = Number(v);
+      // The limits of a price are in USD, the form shows the display currency
+      const max = f.max != null && f.type === "money" ? money.fromBase(f.max) : f.max;
       if (Number.isNaN(n)) errors[f.name] = t("validation.number");
       else if (f.min != null && n < f.min) errors[f.name] = t("validation.min", { min: f.min });
-      else if (f.max != null && n > f.max) errors[f.name] = t("validation.max", { max: f.max });
+      else if (max != null && n > max) errors[f.name] = t("validation.max", { max: max.toLocaleString("en-US") });
     }
     if (f.minLength && String(v).length < f.minLength) errors[f.name] = t("validation.minLength", { min: f.minLength });
   });
@@ -81,10 +92,14 @@ function validateFields(fields, values, t, mode) {
 }
 
 /** Form values → API payload. Money fields typed in the display currency are converted back to the base currency once. */
-function toPayload(fields, values, money) {
+function toPayload(fields, values, money, mode) {
   const out = { ...values };
   fields.forEach((f) => {
     const v = values[f.name];
+    if (f.showOn && f.showOn !== mode) {
+      delete out[f.name];
+      return;
+    }
     if (f.type === "number" || (f.type === "select" && f.optionsFrom)) out[f.name] = isEmpty(v) ? null : Number(v);
     if (f.type === "money") out[f.name] = isEmpty(v) ? null : money.toBase(v);
     if (f.type === "password" && isEmpty(v)) delete out[f.name];
@@ -102,6 +117,8 @@ function pickValues(fields, row, defaults, money) {
       return;
     }
     if (row[f.name] !== undefined) out[f.name] = row[f.name] === null ? "" : row[f.name];
+    // "404700.00" → 404700
+    if (f.type === "number" && out[f.name] !== "" && Number.isFinite(Number(out[f.name]))) out[f.name] = Number(out[f.name]);
     if (f.type === "date" && row[f.name]) out[f.name] = toInputDate(row[f.name]);
     if (f.type === "money" && row[f.name] != null && row[f.name] !== "") out[f.name] = money.fromBase(row[f.name]);
   });
@@ -152,12 +169,12 @@ function FieldControl({ field, value, onChange, error, lookups, t, mode, money }
   }
 }
 
-export function ResourceForm({ config, mode = "create", row, lookups, onSaved, onSubmitting, formId }) {
+export function ResourceForm({ config, mode = "create", row, initial, lookups, onSaved, onSubmitting, formId }) {
   const { t } = useI18n();
   const toast = useToast();
   const money = useCurrency();
   const fields = useMemo(() => config.form.sections.flatMap((s) => s.fields), [config]);
-  const [values, setValues] = useState(() => (mode === "edit" && row ? pickValues(fields, row, config.form.defaults || {}, money) : { ...(config.form.defaults || {}) }));
+  const [values, setValues] = useState(() => (mode === "edit" && row ? pickValues(fields, row, config.form.defaults || {}, money) : { ...(config.form.defaults || {}), ...(initial ? pickValues(fields.filter((f) => initial[f.name] !== undefined), initial, {}, money) : {}) }));
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -170,7 +187,7 @@ export function ResourceForm({ config, mode = "create", row, lookups, onSaved, o
   const submit = async (e) => {
     e.preventDefault();
     if (saving) return;
-    const errs = { ...validateFields(fields, values, t, mode), ...(config.form.validate?.(values, t, mode) || {}) };
+    const errs = { ...validateFields(fields, values, t, mode, money), ...(config.form.validate?.(values, t, mode) || {}) };
     const clean = Object.fromEntries(Object.entries(errs).filter(([, v]) => v));
     if (Object.keys(clean).length) {
       setErrors(clean);
@@ -181,23 +198,17 @@ export function ResourceForm({ config, mode = "create", row, lookups, onSaved, o
     onSubmitting?.(true);
     setFormError(null);
     try {
-      let payload = toPayload(fields, values, money);
+      let payload = toPayload(fields, values, money, mode);
       if (config.form.toPayload) payload = config.form.toPayload(payload, mode, row, { money });
       const saved = mode === "edit" ? await api.update(config.resource, row.id, payload) : await api.create(config.resource, payload);
       toast.success(t(mode === "edit" ? "common.updated" : "common.created", { item: t(config.itemKey) }));
       onSaved?.(saved);
     } catch (err) {
-      if (err?.status === 422 && err.errors) {
-        const fe = {};
-        Object.entries(err.errors).forEach(([k, code]) => {
-          const key = `validation.${code}`;
-          fe[k] = t(key) !== key ? t(key) : t("errors.validation");
-        });
-        setErrors(fe);
-        setFormError(t("validation.fixErrors"));
-      } else {
-        setFormError(t(errorKey(err)));
-      }
+      const fe = fieldErrors(err, t);
+      setErrors(fe);
+      // A problem without its own field in this form is shown at the top
+      const visible = fields.some((f) => fe[f.name] && (!f.showOn || f.showOn === mode));
+      setFormError(visible ? t("validation.fixErrors") : errorMessage(err, t));
     } finally {
       setSaving(false);
       onSubmitting?.(false);
@@ -233,7 +244,7 @@ export function ResourceForm({ config, mode = "create", row, lookups, onSaved, o
   );
 }
 
-export function ResourceFormModal({ open, mode, row, config, lookups, onClose, onSaved }) {
+export function ResourceFormModal({ open, mode, row, initial, config, lookups, onClose, onSaved }) {
   const { t } = useI18n();
   const formId = useId();
   const [saving, setSaving] = useState(false);
@@ -260,6 +271,7 @@ export function ResourceFormModal({ open, mode, row, config, lookups, onClose, o
         config={config}
         mode={mode}
         row={row}
+        initial={initial}
         lookups={lookups}
         formId={formId}
         onSubmitting={setSaving}
@@ -360,7 +372,20 @@ export function ResourcePage({ config, refreshKey = 0, headerActions, children, 
   const [tick, setTick] = useState(0);
   const [highlightId, setHighlightId] = useState(null);
   const reqId = useRef(0);
-  const lookups = useLookups(config.lookups || []);
+  // Filters that the page itself controls (for example the branch menu)
+  const baseFilters = config.baseFilters;
+  const query = useMemo(() => ({ ...filters, ...(baseFilters || {}) }), [filters, baseFilters]);
+  const { data: lookups, refresh: refreshLookups } = useLookups(config.lookups || []);
+  const [exporting, setExporting] = useState(false);
+
+  /** Open the create or edit form with the newest option lists. */
+  const openForm = useCallback(
+    (next) => {
+      refreshLookups();
+      setModal(next);
+    },
+    [refreshLookups]
+  );
 
   useEffect(() => {
     const q = searchParams.get("q");
@@ -378,7 +403,7 @@ export function ResourcePage({ config, refreshKey = 0, headerActions, children, 
     const id = ++reqId.current;
     setState((s) => ({ ...s, loading: s.data.length === 0, error: null }));
     try {
-      const res = await api.list(config.resource, { page, perPage, search: debouncedSearch, sort, filters });
+      const res = await api.list(config.resource, { page, perPage, search: debouncedSearch, sort, filters: query });
       if (id !== reqId.current) return;
       setState({ data: res.data, total: res.total, loading: false, error: null });
       onDataChange?.(res);
@@ -386,7 +411,7 @@ export function ResourcePage({ config, refreshKey = 0, headerActions, children, 
       if (id === reqId.current) setState((s) => ({ ...s, loading: false, error }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [config.resource, page, perPage, debouncedSearch, sort, filters]);
+  }, [config.resource, page, perPage, debouncedSearch, sort, query]);
 
   useEffect(() => {
     load();
@@ -396,7 +421,7 @@ export function ResourcePage({ config, refreshKey = 0, headerActions, children, 
     setPage(1);
     setSelected([]);
     setAllMatching(false);
-  }, [debouncedSearch, filters, perPage]);
+  }, [debouncedSearch, query, perPage]);
 
   useEffect(() => {
     const pages = Math.max(1, Math.ceil(state.total / perPage));
@@ -416,9 +441,9 @@ export function ResourcePage({ config, refreshKey = 0, headerActions, children, 
         reload();
         return;
       }
-      let visible = false;
+      let visible;
       try {
-        const res = await api.list(config.resource, { page: 1, perPage, search: debouncedSearch, sort, filters });
+        const res = await api.list(config.resource, { page: 1, perPage, search: debouncedSearch, sort, filters: query });
         visible = res.data.some((r) => String(r.id) === String(id));
       } catch {
         visible = false;
@@ -434,8 +459,7 @@ export function ResourcePage({ config, refreshKey = 0, headerActions, children, 
       setHighlightId(id);
       reload();
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [config.resource, perPage, debouncedSearch, sort, filters, reload]
+    [config.resource, perPage, debouncedSearch, sort, query, reload]
   );
 
   // Parent pages with their own create flows can ask the list to reveal a record
@@ -457,6 +481,10 @@ export function ResourcePage({ config, refreshKey = 0, headerActions, children, 
   const canCreate = config.canCreate ?? can(`${permKey}.create`);
   const canUpdate = config.canUpdate ?? can(`${permKey}.update`);
   const canDelete = config.canDelete ?? can(`${permKey}.delete`);
+  // Financial records are never deleted. "archives" gives the same buttons an honest name.
+  const removal = config.archives
+    ? { icon: Archive, one: "common.archive", many: "common.archiveSelected", done: "common.archived", doneMany: "common.archivedMany", keptMany: "common.notArchivedMany", title: "common.archiveTitle", titleMany: "common.archiveMany", hint: "common.archiveHint", hintMany: "common.archiveHint" }
+    : { icon: Trash2, one: "common.delete", many: "common.deleteSelected", done: "common.deleted", doneMany: "common.deletedMany", keptMany: "common.notDeletedMany", title: "common.deleteTitle", titleMany: "common.deleteMany", hint: "common.cannotUndo", hintMany: "common.deleteManyDescription" };
 
   const filterDefs = (config.filters || []).map((f) => ({
     key: f.key,
@@ -484,11 +512,17 @@ export function ResourcePage({ config, refreshKey = 0, headerActions, children, 
   const selectAllMatching = async () => {
     setSelectingAll(true);
     try {
-      const res = await api.list(config.resource, { page: 1, perPage: Math.max(state.total, 1), search: debouncedSearch, sort, filters });
-      setSelected(res.data.map((r) => r.id));
+      // The server returns at most 500 rows in one answer
+      const ids = [];
+      for (let p = 1; ; p++) {
+        const res = await api.list(config.resource, { page: p, perPage: 500, search: debouncedSearch, sort, filters: query });
+        ids.push(...res.data.map((r) => r.id));
+        if (!res.data.length || ids.length >= res.total) break;
+      }
+      setSelected(ids);
       setAllMatching(true);
     } catch (err) {
-      toast.error(t(errorKey(err)));
+      toast.error(errorMessage(err, t));
     } finally {
       setSelectingAll(false);
     }
@@ -498,20 +532,48 @@ export function ResourcePage({ config, refreshKey = 0, headerActions, children, 
     setBusy(true);
     try {
       if (deleting === "bulk") {
-        await api.bulkRemove(config.resource, selected);
-        toast.success(t("common.deletedMany", { count: selected.length }));
+        const result = { deleted: 0, skipped: [], not_found: 0 };
+        for (let i = 0; i < selected.length; i += 500) {
+          const part = await api.bulkRemove(config.resource, selected.slice(i, i + 500));
+          result.deleted += part.deleted;
+          result.skipped.push(...(part.skipped || []));
+          result.not_found += part.not_found || 0;
+        }
+        if (result.deleted) toast.success(t(removal.doneMany, { count: result.deleted }));
+        const kept = result.skipped.length + result.not_found;
+        if (kept) {
+          const reasons = result.skipped.slice(0, 3).map((s) => `${s.name}: ${s.reason}`).join("\n");
+          toast.warning(reasons || t("common.notDeletedHint"), { title: t(removal.keptMany, { count: kept }), duration: 10000 });
+        }
         clearSelection();
       } else {
         await api.remove(config.resource, deleting.id);
-        toast.success(t("common.deleted", { item: t(config.itemKey) }));
+        toast.success(t(removal.done, { item: t(config.itemKey) }));
         setSelected((s) => s.filter((id) => id !== deleting.id));
       }
       setDeleting(null);
       reload();
     } catch (err) {
-      toast.error(t(errorKey(err)));
+      // The dialog closes: the reason (for example "has sales") is in the message
+      setDeleting(null);
+      toast.error(errorMessage(err, t), { duration: 8000 });
+      reload();
     } finally {
       setBusy(false);
+    }
+  };
+
+  const canExport = !!config.exportRow && can(`${permKey}.export`);
+  const onExport = async () => {
+    setExporting(true);
+    try {
+      const rows = await api.exportRows(config.resource, { search: debouncedSearch, sort, filters: query });
+      if (rows?.length) downloadCsv(`${config.resource}-${toInputDate()}.csv`, rows.map((r) => config.exportRow(r, helpers)));
+      else toast.info(t("common.noData"));
+    } catch (err) {
+      toast.error(errorMessage(err, t));
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -519,11 +581,11 @@ export function ResourcePage({ config, refreshKey = 0, headerActions, children, 
   const renderActions = (row) => {
     const primary = [];
     if (config.view !== false) primary.push({ key: "view", label: t("common.view"), icon: Eye, onClick: () => setModal({ mode: "view", row }) });
-    if (canUpdate && config.form && !(config.canEditRow && !config.canEditRow(row))) primary.push({ key: "edit", label: t("common.edit"), icon: Pencil, onClick: () => setModal({ mode: "edit", row }) });
-    const extra = (config.rowActions?.(row, { ...helpers, reload }) || [])
+    if (canUpdate && config.form && !(config.canEditRow && !config.canEditRow(row))) primary.push({ key: "edit", label: t("common.edit"), icon: Pencil, onClick: () => openForm({ mode: "edit", row }) });
+    const extra = (config.rowActions?.(row, { ...helpers, reload, openForm }) || [])
       .filter((a) => a && !a.hidden && (!a.permission || can(a.permission)))
       .map((a) => ({ ...a, label: a.labelKey ? t(a.labelKey) : a.label }));
-    if (canDelete && !(config.canDeleteRow && !config.canDeleteRow(row))) primary.push({ key: "delete", label: t("common.delete"), icon: Trash2, danger: true, onClick: () => setDeleting(row) });
+    if (canDelete && !(config.canDeleteRow && !config.canDeleteRow(row))) primary.push({ key: "delete", label: t(removal.one), icon: removal.icon, danger: true, onClick: () => setDeleting(row) });
     if (!primary.length && !extra.length) return null;
     return (
       <div className="flex items-center justify-end gap-0.5">
@@ -591,7 +653,7 @@ export function ResourcePage({ config, refreshKey = 0, headerActions, children, 
       description={config.emptyHintKey ? t(config.emptyHintKey) : undefined}
       action={
         canCreate && config.form ? (
-          <Button leftIcon={Plus} onClick={() => setModal({ mode: "create" })}>
+          <Button leftIcon={Plus} onClick={() => openForm({ mode: "create" })}>
             {t(config.addLabelKey || "common.add")}
           </Button>
         ) : null
@@ -608,9 +670,14 @@ export function ResourcePage({ config, refreshKey = 0, headerActions, children, 
           icon={config.icon}
           actions={
             <>
+              {canExport && (
+                <Button variant="outline" leftIcon={Download} loading={exporting} onClick={onExport}>
+                  {t("common.exportCsv")}
+                </Button>
+              )}
               {headerActions}
               {canCreate && config.form && (
-                <Button leftIcon={Plus} onClick={() => setModal({ mode: "create" })}>
+                <Button leftIcon={Plus} onClick={() => openForm({ mode: "create" })}>
                   {t(config.addLabelKey || "common.add")}
                 </Button>
               )}
@@ -628,8 +695,8 @@ export function ResourcePage({ config, refreshKey = 0, headerActions, children, 
           <FilterBar filters={filterDefs} values={filters} onChange={changeFilter} onClear={() => setFilters({})} />
           <div className="ml-auto flex items-center gap-2">
             {selected.length > 0 && canDelete && (
-              <Button variant="danger-outline" size="sm" leftIcon={Trash2} onClick={() => setDeleting("bulk")}>
-                {t("common.deleteSelected")} <span className="tabular">({selected.length})</span>
+              <Button variant="danger-outline" size="sm" leftIcon={removal.icon} onClick={() => setDeleting("bulk")}>
+                {t(removal.many)} <span className="tabular">({selected.length})</span>
               </Button>
             )}
             <ViewToggle value={view} onChange={setView} />
@@ -651,7 +718,7 @@ export function ResourcePage({ config, refreshKey = 0, headerActions, children, 
           hiddenColumns={hidden}
           emptyState={emptyState}
           actions={renderActions}
-          onRowClick={config.view !== false ? (row) => setModal({ mode: "view", row }) : undefined}
+          onRowClick={config.onRowClick || (config.view !== false ? (row) => setModal({ mode: "view", row }) : undefined)}
           dense={config.dense}
           view={view}
           banner={banner}
@@ -666,6 +733,7 @@ export function ResourcePage({ config, refreshKey = 0, headerActions, children, 
           open={modal?.mode === "create" || modal?.mode === "edit"}
           mode={modal?.mode}
           row={modal?.row}
+          initial={modal?.initial}
           config={config}
           lookups={lookups}
           onClose={() => setModal(null)}
@@ -680,8 +748,8 @@ export function ResourcePage({ config, refreshKey = 0, headerActions, children, 
         size={config.viewSize || "md"}
         footer={
           <>
-            {canUpdate && config.form && (
-              <Button variant="outline" leftIcon={Pencil} onClick={() => setModal({ mode: "edit", row: modal.row })} className="w-full sm:w-auto">
+            {canUpdate && config.form && modal?.row && !(config.canEditRow && !config.canEditRow(modal.row)) && (
+              <Button variant="outline" leftIcon={Pencil} onClick={() => openForm({ mode: "edit", row: modal.row })} className="w-full sm:w-auto">
                 {t("common.edit")}
               </Button>
             )}
@@ -699,9 +767,9 @@ export function ResourcePage({ config, refreshKey = 0, headerActions, children, 
         onClose={() => !busy && setDeleting(null)}
         onConfirm={onDelete}
         loading={busy}
-        title={deleting === "bulk" ? t("common.deleteMany", { count: selected.length }) : t("common.deleteTitle", { item: t(config.itemKey) })}
-        description={deleting === "bulk" ? t("common.deleteManyDescription") : t("common.cannotUndo")}
-        confirmLabel={t("common.delete")}
+        title={deleting === "bulk" ? t(removal.titleMany, { count: selected.length }) : t(removal.title, { item: t(config.itemKey) })}
+        description={t(deleting === "bulk" ? removal.hintMany : removal.hint)}
+        confirmLabel={t(removal.one)}
       />
     </>
   );

@@ -1,7 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useMemo } from "react";
-import { useLocalStorage } from "../hooks/index.js";
+import { createContext, useCallback, useContext, useMemo } from "react";
+import { useLocalStorage, usePreferenceSync } from "../hooks/index.js";
 import { useAuth } from "./AuthContext.jsx";
-import { syncPreference } from "../services/preferences.js";
 import { LAYOUT_THEME_DEFAULTS, SIDEBAR_PRESETS, NAVBAR_PRESETS, normalizeLayoutTheme, autoColors } from "../config/layoutThemes.js";
 
 const LayoutThemeContext = createContext(null);
@@ -52,9 +51,7 @@ export function LayoutThemeProvider({ children }) {
   const prefKey = `sbs.layout.${user?.id ?? "guest"}`;
   const [stored, setStored] = useLocalStorage(prefKey, null);
   const theme = useMemo(() => normalizeLayoutTheme(stored), [stored]);
-  useEffect(() => {
-    if (user?.id) syncPreference(prefKey, stored);
-  }, [prefKey, stored, user?.id]);
+  usePreferenceSync(prefKey, stored, !!user?.id);
 
   // Only color edits turn the preset into "custom"; layout options (height, width, switches) keep the selected preset.
   const patch = useCallback((part, values) => setStored((prev) => {

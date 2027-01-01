@@ -11,6 +11,7 @@ const SIZES = { sm: "sm:max-w-md", md: "sm:max-w-lg", lg: "sm:max-w-2xl", xl: "s
 const FOCUSABLE = 'a[href], button:not([disabled]), textarea, input:not([type="hidden"]), select, [tabindex]:not([tabindex="-1"])';
 
 export function Modal({ open, onClose, title, description, children, footer, size = "md", closeOnOverlay = true, className, bodyClassName, hideHeader = false }) {
+  const { t } = useI18n();
   const panelRef = useRef(null);
   const previous = useRef(null);
   const titleId = useId();
@@ -83,7 +84,7 @@ export function Modal({ open, onClose, title, description, children, footer, siz
                 </p>
               )}
             </div>
-            <Button variant="ghost" size="sm" icon onClick={onClose} aria-label="Close" className="-mr-1.5 -mt-1 shrink-0">
+            <Button variant="ghost" size="sm" icon onClick={onClose} aria-label={t("common.close")} className="-mr-1.5 -mt-1 shrink-0">
               <X className="h-4 w-4" />
             </Button>
           </div>

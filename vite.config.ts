@@ -14,7 +14,9 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
-    viteSingleFile(),
+    // One HTML file, for example to show the app without a server: SINGLE_FILE=1 npm run build.
+    // The normal build has separate files, because the server allows no scripts inside the page.
+    process.env.SINGLE_FILE === "1" && viteSingleFile(),
   ],
 
   resolve: {
@@ -49,6 +51,8 @@ export default defineConfig({
   build: {
     outDir: "dist",
     emptyOutDir: true,
+    // Small pictures stay files too, so the page needs no "data:" scripts or styles
+    chunkSizeWarningLimit: 1200,
   },
 });
 

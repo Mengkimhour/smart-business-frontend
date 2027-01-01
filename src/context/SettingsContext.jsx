@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../services/api.js";
 import { BASE_CURRENCY, DEFAULT_EXCHANGE_RATE } from "../services/currency.js";
 
@@ -10,6 +10,8 @@ const DEFAULTS = {
   currency: BASE_CURRENCY,
   exchange_rate: DEFAULT_EXCHANGE_RATE,
   tax_rate: 10,
+  cash_rounding_increment: 0,
+  cash_rounding_method: "nearest",
   low_stock_threshold: 10,
   receipt_footer: "",
 };
@@ -46,12 +48,19 @@ export function SettingsProvider({ children }) {
     });
   }, []);
 
+  const loaded = useRef(false);
+
   // Public settings (branding, currency, tax) — safe to load before authentication.
   useEffect(() => {
     let active = true;
     api
       .getPublicSettings()
-      .then((s) => active && s && setSettings((prev) => ({ ...prev, ...s })))
+      .then((s) => {
+        if (!active || !s) return;
+        // Names are empty when the server is used by more than one business
+        const known = Object.fromEntries(Object.entries(s).filter(([, v]) => v !== null));
+        setSettings((prev) => (loaded.current ? prev : { ...prev, ...known }));
+      })
       .catch(() => {});
     return () => {
       active = false;
@@ -59,12 +68,16 @@ export function SettingsProvider({ children }) {
   }, [setSettings]);
 
   const reload = useCallback(async () => {
-    const s = await api.getSettings();
-    if (s) setSettings((prev) => ({ ...DEFAULTS, ...prev, ...s }));
+    const s = await api.getSettingsContext();
+    if (s) {
+      loaded.current = true;
+      setSettings({ ...DEFAULTS, ...s });
+    }
     return s;
   }, [setSettings]);
 
-  // Full (authenticated) settings after login; branding stays cached after logout.
+  // Name, currency, rate and tax of the user's own business. Every signed-in user may read
+  // these, also without the settings permission. Branding stays cached after logout.
   useEffect(() => {
     const onAuth = (e) => {
       if (e.detail?.userId) reload().catch(() => {});

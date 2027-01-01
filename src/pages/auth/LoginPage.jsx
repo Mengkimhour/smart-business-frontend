@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   Eye,
   EyeOff,
@@ -11,20 +11,21 @@ import {
 import { useI18n } from "../../i18n/index.jsx";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { useSettings } from "../../context/SettingsContext.jsx";
-import { errorKey, USE_MOCK, API_URL } from "../../services/api.js";
+import { errorMessage, USE_MOCK } from "../../services/api.js";
 import {
   Button,
   Field,
   Input,
   Checkbox,
   Alert,
-  useToast,
 } from "../../components/ui/index.js";
 import {
   LanguageSwitcher,
   ThemeToggle,
 } from "../../components/layout/Navbar.jsx";
 import { BrandMark } from "../../components/layout/Brand.jsx";
+import { GoogleButton } from "../../components/auth/GoogleButton.jsx";
+import { googleErrorKey } from "../../config/googleSignIn.js";
 import { WELCOME_FLAG } from "../../components/layout/WelcomeModal.jsx";
 
 const DEMO_ACCOUNTS = [
@@ -42,18 +43,28 @@ export default function LoginPage() {
   const { settings } = useSettings();
   const navigate = useNavigate();
   const location = useLocation();
-  const toast = useToast();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [show, setShow] = useState(false);
   const [remember, setRemember] = useState(true);
   const [errors, setErrors] = useState({});
-  const [formError, setFormError] = useState(null);
+  // Google sign-in comes back here with a reason when it was refused
+  const [params] = useSearchParams();
+  const [formError, setFormError] = useState(() => {
+    // Only known codes: the text of a link must never be shown on this page
+    const reason = params.get("error");
+    return reason ? t(googleErrorKey(reason)) : null;
+  });
   const [loading, setLoading] = useState(false);
-  const [redirecting, setRedirecting] = useState(false);
-  const from = location.state?.from?.pathname || "/";
+  // The page that the visitor wanted to open, with its filters
+  const target = location.state?.from;
+  const from = target ? `${target.pathname}${target.search || ""}` : "/";
 
-  if (isAuthenticated) return <Navigate to={from} replace />;
+  if (isAuthenticated) {
+    // A signed-in user comes back here only when connecting Google did not work
+    const reason = params.get("error");
+    return <Navigate to={reason ? `/profile?google_error=${encodeURIComponent(reason)}` : from} replace />;
+  }
 
   const submit = async (e) => {
     e.preventDefault();
@@ -66,12 +77,13 @@ export default function LoginPage() {
     setLoading(true);
     setFormError(null);
     try {
-      const user = await login({ email: email.trim(), password, remember });
+      await login({ email: email.trim(), password, remember });
+      // <Navigate> above opens the wanted page as soon as the user is known
       window.sessionStorage.setItem(WELCOME_FLAG, "1");
-      navigate("/", { replace: true });
+      navigate(from, { replace: true });
     } catch (err) {
       setFormError(
-        err?.status === 401 ? t("auth.invalidCredentials") : t(errorKey(err)),
+        err?.status === 401 ? t("auth.invalidCredentials") : errorMessage(err, t),
       );
     } finally {
       setLoading(false);
@@ -241,50 +253,16 @@ export default function LoginPage() {
                   {loading ? t("auth.signingIn") : t("auth.signIn")}
                 </Button>
               </form>
-              {
+              {!USE_MOCK && (
                 <div className="mt-5">
                   <div className="relative my-4 text-center text-xs text-fg-muted">
-                    <span className="bg-surface px-2">OR</span>
+                    <span className="bg-surface px-2">{t("auth.or")}</span>
                     <div className="absolute inset-x-0 top-1/2 -z-10 border-t border-border" />
                   </div>
 
-                  <Button
-                    type="button"
-                    className="cursor-pointer"
-                    size="lg"
-                    fullWidth
-                    variant="outline"
-                    disabled={redirecting}
-                    onClick={() => {
-                      setRedirecting(true);
-                      window.location.href = `${API_URL}/auth/google/redirect`;
-                    }}
-                  >
-                    <span className="flex items-center justify-center gap-3">
-                      <svg viewBox="0 0 48 48" className="h-5 w-5">
-                        <path
-                          fill="#EA4335"
-                          d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 3.08 13.22l7.98 6.19C12.96 13.72 18.05 9.5 24 9.5Z"
-                        />
-                        <path
-                          fill="#4285F4"
-                          d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.75 7.18l7.73 6C44.42 38.1 46.98 31.84 46.98 24.55Z"
-                        />
-                        <path
-                          fill="#FBBC05"
-                          d="M11.06 28.59A14.4 14.4 0 0 1 10.3 24c0-1.59.27-3.13.76-4.59l-7.98-6.19A23.9 23.9 0 0 0 0 24c0 3.9.94 7.59 3.08 10.78l7.98-6.19Z"
-                        />
-                        <path
-                          fill="#34A853"
-                          d="M24 48c6.48 0 11.93-2.13 15.91-5.8l-7.73-6c-2.14 1.45-4.86 2.3-8.18 2.3-5.95 0-11.04-4.22-12.94-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48Z"
-                        />
-                      </svg>
-
-                      {redirecting ? "Redirecting..." : "Continue with Google"}
-                    </span>
-                  </Button>
+                  <GoogleButton label={t("auth.continueWithGoogle")} />
                 </div>
-              }
+              )}
             </div>
 
             {USE_MOCK && (

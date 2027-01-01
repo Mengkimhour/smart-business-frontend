@@ -3,8 +3,6 @@ import {
   Briefcase,
   Workflow,
   UsersRound,
-  LineChart,
-  Settings2,
   Package,
   Tags,
   BadgeCheck,
@@ -19,7 +17,6 @@ import {
   ShieldCheck,
   Building2,
   BarChart3,
-  Sparkles,
   Settings,
 } from "lucide-react";
 
@@ -52,7 +49,7 @@ export const NAVIGATION = [
     labelKey: "nav.operations",
     icon: Workflow,
     items: [
-      { key: "sales", path: "/sales", labelKey: "nav.sales", icon: ShoppingCart, permission: "sales.view" },
+      { key: "sales", path: "/sales", labelKey: "nav.sales", icon: ShoppingCart, permission: ["sales.view", "sales.create"] },
       { key: "orders", path: "/orders", labelKey: "nav.orders", icon: ClipboardList, permission: "orders.view" },
       { key: "purchases", path: "/purchases", labelKey: "nav.purchases", icon: ShoppingBag, permission: "purchases.view" },
       { key: "inventory", path: "/inventory", labelKey: "nav.inventory", icon: Warehouse, permission: "inventory.view" },
@@ -70,14 +67,6 @@ export const NAVIGATION = [
       { key: "reports", path: "/reports", labelKey: "nav.reports", icon: BarChart3, permission: "reports.view" },
       { key: "settings", path: "/settings", labelKey: "nav.settings", icon: Settings, permission: "settings.view" },
     ],
-  },
-
-
-  {
-    key: "system",
-    labelKey: "nav.system",
-    icon: Settings2,
-    items: [],
   },
 ];
 

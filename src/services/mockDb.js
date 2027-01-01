@@ -1,4 +1,19 @@
-import { ROLE_PERMISSIONS, ALL_PERMISSIONS } from "../config/permissions.js";
+import { ALL_PERMISSIONS } from "../config/permissions.js";
+
+/** Demo roles. The server defines the real ones in RoleSetupService. */
+const groups = (...names) => ALL_PERMISSIONS.filter((p) => names.includes(p.split(".")[0]));
+const ROLE_PERMISSIONS = {
+  super_admin: ["*"],
+  admin: ALL_PERMISSIONS.filter((p) => !["roles.delete", "branches.delete"].includes(p)),
+  manager: [...groups("dashboard", "products", "categories", "brands", "customers", "suppliers", "sales", "orders", "refunds", "purchases", "inventory", "reports"), "expenses.view", "expenses.create", "branches.view"],
+  accountant: [...groups("expenses", "reports"), "dashboard.view", "purchases.view", "orders.view", "customers.view", "suppliers.view", "payments.view", "refunds.view", "refunds.approve", "settings.view"],
+  sales: ["sales.view", "sales.create", ...groups("customers"), "dashboard.view", "orders.view", "orders.update", "refunds.view", "products.view", "categories.view", "brands.view", "settings.view"],
+  inventory: [...groups("products", "categories", "brands", "suppliers", "purchases", "inventory"), "dashboard.view", "reports.view", "settings.view"],
+  purchase: [...groups("purchases", "suppliers"), "dashboard.view", "products.view", "inventory.view", "settings.view"],
+  warehouse: [...groups("inventory"), "dashboard.view", "products.view", "purchases.view", "purchases.update", "settings.view"],
+  customer_service: [...groups("customers"), "dashboard.view", "orders.view", "orders.update", "refunds.view", "products.view", "settings.view"],
+  auditor: ["dashboard.view", "reports.view", "reports.export", "orders.view", "refunds.view", "purchases.view", "expenses.view", "inventory.view", "settings.view"],
+};
 
 /* ------------------------------------------------------------------ */
 /* Deterministic pseudo-random generator so demo data is stable        */
@@ -13,7 +28,7 @@ function mulberry32(a) {
   };
 }
 
-const DB_KEY = "sbs.mockdb.v8";
+const DB_KEY = "sbs.mockdb.v10";
 const SEED_RATE = 4047; // KHR per USD at seed time
 const MAX_AGE_MS = 1000 * 60 * 60 * 20; // regenerate daily so date ranges stay meaningful
 
@@ -219,7 +234,7 @@ function generate() {
 
   /* ---------- Transactions ---------- */
   const orders = [];
-  const paymentMethods = ["cash", "cash", "cash", "cash", "qr", "qr", "qr", "card", "card", "bank_transfer"];
+  const paymentMethods = ["cash", "cash", "cash", "cash", "card", "card", "card", "card", "bank_transfer", "bank_transfer"];
   const salesUsers = users.filter((u) => [2, 3, 5, 7].includes(u.id));
   let orderSeq = 1;
   for (let day = 60; day >= 0; day--) {
@@ -363,6 +378,8 @@ function generate() {
     currency: "USD",
     exchange_rate: SEED_RATE,
     tax_rate: 10,
+    cash_rounding_increment: 0,
+    cash_rounding_method: "nearest",
     low_stock_threshold: 10,
     receipt_footer: "Thank you for shopping with us!",
     notify_low_stock: true,

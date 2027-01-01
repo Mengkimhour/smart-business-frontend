@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from "recharts";
-import { Plus, ArrowRight, PackageCheck, Banknote, CreditCard, QrCode, Landmark, Settings2, LayoutDashboard, RefreshCw } from "lucide-react";
+import { Plus, ArrowRight, PackageCheck, Banknote, CreditCard, History, Landmark, Settings2, LayoutDashboard, RefreshCw } from "lucide-react";
 import { useI18n } from "../i18n/index.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { useFormat } from "../context/CurrencyContext.jsx";
@@ -10,12 +10,13 @@ import { useAsync } from "../hooks/index.js";
 import { useDashboardLayout } from "../hooks/useDashboardLayout.js";
 import { DASHBOARD_CARDS, CARD_ICONS } from "../config/dashboardCards.js";
 import { PageHeader } from "../components/layout/PageHeader.jsx";
+import { useLookups } from "../components/data-display/ResourcePage.jsx";
 import { StatusBadge } from "../components/data-display/StatusBadge.jsx";
 import { ChartTooltip, useAxisLabel, useChart } from "../components/data-display/charts.jsx";
 import { KpiGrid } from "../components/dashboard/KpiGrid.jsx";
 import { DashboardCustomizer } from "../components/dashboard/DashboardCustomizer.jsx";
 import { StaggerGroup } from "../components/ui/Motion.jsx";
-import { Button, Card, CardHeader, CardContent, Skeleton, ErrorState, EmptyState, Avatar, DateRangePicker } from "../components/ui/index.js";
+import { Button, Card, CardHeader, CardContent, Skeleton, ErrorState, EmptyState, Avatar, DateRangePicker, Select } from "../components/ui/index.js";
 import { cn } from "../utils/cn.js";
 
 function ListSkeleton({ rows = 4 }) {
@@ -36,7 +37,10 @@ export default function DashboardPage() {
   const axisLabel = useAxisLabel();
   const chart = useChart();
   const [range, setRange] = useState({ key: "last30" });
-  const { data, loading, error, reload } = useAsync(() => api.dashboard({ range: range.key, from: range.from, to: range.to }), [range.key, range.from, range.to]);
+  const [branchId, setBranchId] = useState("");
+  const { data: lookups } = useLookups(["branches"]);
+  const branches = lookups.branches || [];
+  const { data, loading, error, reload } = useAsync(() => api.dashboard({ range: range.key, from: range.from, to: range.to, branch_id: branchId || undefined }), [range.key, range.from, range.to, branchId]);
   const { layout, setColumns, setVisible, move, moveBy, setStyle, setWidth, resetStyle, reset } = useDashboardLayout(user?.id);
   const [customizer, setCustomizer] = useState({ open: false, card: null });
   const openCustomizer = (card = null) => setCustomizer({ open: true, card });
@@ -46,17 +50,17 @@ export default function DashboardPage() {
   const PAYMENT = {
     cash: { label: t("common.cash"), icon: Banknote },
     card: { label: t("common.card"), icon: CreditCard },
-    qr: { label: t("common.qr"), icon: QrCode },
+    qr: { label: t("common.oldQr"), icon: History },
     bank_transfer: { label: t("common.bankTransfer"), icon: Landmark },
   };
-  const categoryTotal = data?.byCategory.reduce((s, c) => s + c.value, 0) || 0;
+  const categoryTotal = data?.byCategory.reduce((s, c) => s + Number(c.value), 0) || 0;
   const paymentTotal = data?.byPayment.reduce((s, p) => s + p.value, 0) || 0;
   const pct = (v, total) => (total ? Math.round((v / total) * 100) : 0);
 
   /* Resolve card registry + live KPI data + user appearance into StatCard props */
   const allCards = useMemo(
     () =>
-      DASHBOARD_CARDS.map((def) => {
+      DASHBOARD_CARDS.filter((def) => !def.cost || can("products.cost")).map((def) => {
         const k = data?.kpis?.[def.kpi];
         const style = layout.styles[def.id] || {};
         const base = {
@@ -87,6 +91,7 @@ export default function DashboardPage() {
       description={t("dashboard.subtitle")}
       actions={
         <>
+          {branches.length > 1 && <Select className="min-w-[160px]" value={branchId} onChange={(e) => setBranchId(e.target.value)} placeholder={t("dashboard.allBranches")} options={branches.map((b) => ({ value: b.id, label: b.name }))} aria-label={t("common.branch")} />}
           <DateRangePicker value={range} onChange={setRange} size="md" />
           <Button variant="outline" icon onClick={reload} loading={loading} aria-label={t("common.refresh")} title={t("common.refresh")}>
             <RefreshCw className="h-4 w-4" />
@@ -109,7 +114,7 @@ export default function DashboardPage() {
       <>
         {header}
         <Card>
-          <ErrorState onRetry={reload} />
+          <ErrorState error={error} onRetry={reload} />
         </Card>
       </>
     );

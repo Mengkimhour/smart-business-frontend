@@ -10,7 +10,7 @@ import { useLayoutTheme } from "../../context/LayoutThemeContext.jsx";
 import { formatRate } from "../../services/currency.js";
 import { useFormat } from "../../context/CurrencyContext.jsx";
 import { NAV_ITEMS } from "../../config/navigation.js";
-import { api } from "../../services/api.js";
+import { api, errorMessage } from "../../services/api.js";
 import { useDebounce } from "../../hooks/index.js";
 import { Button, Dropdown, DropdownItem, DropdownLabel, DropdownSeparator, Avatar, Modal, Spinner, Badge, Tooltip } from "../ui/index.js";
 import { Breadcrumb } from "./PageHeader.jsx";
@@ -95,11 +95,10 @@ function GlobalSearch() {
         type="button"
         onClick={() => setOpen(true)}
         className="nb-search hidden h-9 w-56 items-center gap-2 rounded-md border px-3 text-sm shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 md:flex lg:w-72"
-        aria-label={t("common.search")}
       >
         <Search className="h-4 w-4" aria-hidden="true" />
         <span className="flex-1 truncate text-left">{t("search.placeholder")}</span>
-        <kbd className="nb-kbd hidden rounded border px-1.5 py-0.5 font-sans text-[10px] font-medium lg:inline">{t("search.shortcut")}</kbd>
+        <kbd aria-hidden="true" className="nb-kbd hidden rounded border px-1.5 py-0.5 font-sans text-[10px] font-medium lg:inline">{t("search.shortcut")}</kbd>
       </button>
       <Button variant="chrome" size="sm" icon className="nb-ghost md:hidden" onClick={() => setOpen(true)} aria-label={t("common.search")}>
         <Search className="h-5 w-5" />
@@ -165,7 +164,7 @@ export function CurrencySwitcher({ variant = "ghost" }) {
     <Dropdown
       width={240}
       trigger={
-        <Button variant={chrome ? "chrome" : variant} size="sm" className={cn("gap-1.5 px-2", chrome && "nb-ghost")} aria-label={t("currency.switch")}>
+        <Button variant={chrome ? "chrome" : variant} size="sm" className={cn("gap-1.5 px-2", chrome && "nb-ghost")} aria-label={`${t("currency.switch")}: ${money.symbol} ${money.display}`}>
           <span className="text-sm font-semibold leading-none">{money.symbol}</span>
           <span className="hidden text-xs font-semibold sm:inline">{money.display}</span>
           <ChevronDown className="h-3.5 w-3.5 nb-muted" aria-hidden="true" />
@@ -208,7 +207,7 @@ export function LanguageSwitcher({ variant = "ghost", showLabel = false }) {
     <Dropdown
       width={160}
       trigger={
-        <Button variant={chrome ? "chrome" : variant} size="sm" className={cn(showLabel ? "gap-2" : "gap-1.5 px-2", chrome && "nb-ghost")} aria-label={t("common.language")}>
+        <Button variant={chrome ? "chrome" : variant} size="sm" className={cn(showLabel ? "gap-2" : "gap-1.5 px-2", chrome && "nb-ghost")} aria-label={`${t("common.language")}: ${current?.short}`}>
           <Globe className="h-4 w-4" aria-hidden="true" />
           <span className="text-xs font-semibold">{current?.short}</span>
           <ChevronDown className="h-3.5 w-3.5 nb-muted" aria-hidden="true" />
@@ -230,6 +229,7 @@ function Notifications() {
   const { t } = useI18n();
   const fmt = useFormat();
   const navigate = useNavigate();
+  const toast = useToast();
   const [items, setItems] = useState([]);
 
   const load = useCallback(() => {
@@ -250,9 +250,17 @@ function Notifications() {
     try {
       const list = await api.markNotificationsRead();
       setItems(Array.isArray(list) ? list : items.map((n) => ({ ...n, read: true })));
-    } catch {
-      /* non-blocking */
+    } catch (err) {
+      toast.error(errorMessage(err, t));
     }
+  };
+
+  const open = (n) => {
+    if (!n.read) {
+      setItems((list) => list.map((x) => (x.id === n.id ? { ...x, read: true } : x)));
+      api.markNotificationsRead([n.id]).catch(load);
+    }
+    if (n.link) navigate(n.link);
   };
 
   return (
@@ -282,7 +290,7 @@ function Notifications() {
           </div>
         ) : (
           items.map((n) => (
-            <DropdownItem key={n.id} onClick={() => n.link && navigate(n.link)} className="items-start py-2.5">
+            <DropdownItem key={n.id} onClick={() => open(n)} className="items-start py-2.5">
               <span className="flex w-full items-start gap-3">
                 <span className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", DOT[n.type] || DOT.info, n.read && "opacity-30")} aria-hidden="true" />
                 <span className="min-w-0 flex-1">
@@ -302,7 +310,7 @@ function Notifications() {
 /* ---------------- User menu ---------------- */
 function UserMenu() {
   const { t } = useI18n();
-  const { user, logout } = useAuth();
+  const { user, logout, can } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
 
@@ -319,8 +327,8 @@ function UserMenu() {
         <button
           type="button"
           className="nb-ghost flex items-center gap-2 rounded-md p-1 pr-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-          aria-label={t("auth.profile")}
         >
+          <span className="sr-only">{t("auth.profile")}: </span>
           <Avatar src={user?.avatar} name={user?.name} size="sm" />
           <span className="hidden min-w-0 text-left lg:block">
             <span className="block max-w-[140px] truncate text-sm font-medium leading-tight">{user?.name}</span>
@@ -338,12 +346,14 @@ function UserMenu() {
         </Badge>
       </div>
       <DropdownSeparator />
-      <DropdownItem icon={User} onClick={() => navigate("/settings?tab=profile")}>
+      <DropdownItem icon={User} onClick={() => navigate("/profile")}>
         {t("auth.profile")}
       </DropdownItem>
-      <DropdownItem icon={Settings} onClick={() => navigate("/settings")}>
-        {t("auth.accountSettings")}
-      </DropdownItem>
+      {can("settings.view") && (
+        <DropdownItem icon={Settings} onClick={() => navigate("/settings")}>
+          {t("auth.accountSettings")}
+        </DropdownItem>
+      )}
       <DropdownSeparator />
       <DropdownItem icon={LogOut} danger onClick={onLogout}>
         {t("auth.logout")}

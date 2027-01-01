@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useMemo, useRef, useState } fro
 import { createPortal } from "react-dom";
 import { CheckCircle2, AlertCircle, AlertTriangle, Info, X } from "lucide-react";
 import { cn } from "../../utils/cn.js";
+import { useI18n } from "../../i18n/index.jsx";
 
 const ToastContext = createContext(null);
 
@@ -13,6 +14,7 @@ const STYLES = {
 };
 
 export function ToastProvider({ children }) {
+  const { t } = useI18n();
   const [toasts, setToasts] = useState([]);
   const counter = useRef(0);
 
@@ -58,13 +60,13 @@ export function ToastProvider({ children }) {
                 <Icon className={cn("mt-0.5 h-5 w-5 shrink-0", s.icon_cls)} aria-hidden="true" />
                 <div className="min-w-0 flex-1 text-sm">
                   {toast.title && <p className="font-semibold text-fg">{toast.title}</p>}
-                  <p className="text-fg-secondary">{toast.message}</p>
+                  <p className="whitespace-pre-line break-words text-fg-secondary">{toast.message}</p>
                 </div>
                 <button
                   type="button"
                   onClick={() => dismiss(toast.id)}
                   className="rounded-md p-1 text-fg-muted transition-colors hover:bg-muted hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-                  aria-label="Dismiss"
+                  aria-label={t("common.close")}
                 >
                   <X className="h-4 w-4" />
                 </button>
