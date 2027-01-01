@@ -68,7 +68,7 @@ The production setup of the API project builds this page into its nginx image an
 
 With another web server: copy everything in `dist/`. Send `index.html` with `Cache-Control: no-cache`, so that everybody gets the new version. The names of the files in `dist/assets` change with their content, so they may be cached for a year. The addresses look like `/#/orders`, so the server needs no special rules. Update the page and the API together. To go back, copy the old `dist/`.
 
-`SINGLE_FILE=1 npm run build` puts the whole page into one HTML file, for example for a demo without a server. Do not use it in production: it does not work with the security headers.
+`SINGLE_FILE=1 npm run build` puts the page into `index.html` and the small file `theme.js`, for example for a demo without a server. Do not use it in production: it does not work with the security headers.
 
 ## Where things are
 
