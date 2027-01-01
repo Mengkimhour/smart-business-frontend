@@ -6,6 +6,7 @@ import { useAuth } from "../context/AuthContext.jsx";
 import { useFormat } from "../context/CurrencyContext.jsx";
 import { useSettings } from "../context/SettingsContext.jsx";
 import { api, errorMessage } from "../services/api.js";
+import { formatAmount } from "../services/currency.js";
 import { useAsync } from "../hooks/index.js";
 import { downloadFile, printHtml, reportTable, toCsvText, toExcelXml, toHtmlDocument } from "../utils/reportExport.js";
 import { useLookups } from "../components/data-display/ResourcePage.jsx";
@@ -155,7 +156,7 @@ export default function ReportsPage() {
             <StatCard loading={loading} label={t("reports.taxCollected")} value={fmt.currency(s?.tax)} icon={Percent} tone="neutral" hint={t("reports.taxHint")} />
             <StatCard loading={loading} label={t("reports.refunds")} value={fmt.currency(s?.refunds)} icon={Undo2} tone="danger" hint={s ? `${t("reports.refundCount")}: ${fmt.number(s.refundCount)}` : undefined} />
             <StatCard loading={loading} label={t("reports.collected")} value={fmt.currency(s?.collected)} icon={Wallet} tone="success" hint={t("reports.collectedHint")} />
-            {!!s?.cashRounding && <StatCard label={t("pos.cashRounding")} value={fmt.currency(s.cashRounding, { sign: true })} icon={Coins} tone="neutral" hint={t("reports.cashRoundingHint")} />}
+            {!!s?.cashRoundingRiel && <StatCard label={t("pos.cashRounding")} value={formatAmount(s.cashRoundingRiel, "KHR", { sign: true })} icon={Coins} tone="neutral" hint={t("reports.cashRoundingHint")} />}
           </div>
           {chartCard(
             t("reports.salesTrend"),

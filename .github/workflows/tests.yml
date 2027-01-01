@@ -93,7 +93,7 @@ jobs:
             echo "DEMO_USER_PASSWORD=$secret"
             echo "E2E_PASSWORD=$secret"
             echo "E2E_OTHER_EMAIL=other-owner@example.test"
-            echo "E2E_MAIL_LOG=$GITHUB_WORKSPACE/backend/storage/logs/laravel.log"
+            echo "E2E_MAIL_LOG=$GITHUB_WORKSPACE/backend/storage/logs/mail.log"
           } >> "$GITHUB_ENV"
 
       - name: Start the API

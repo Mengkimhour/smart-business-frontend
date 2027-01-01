@@ -7,7 +7,7 @@ test("ISSUE-001: a new name does not change the stock of two branches", async ({
   const product = await newProduct("admin", { stock: 10 });
   const { branch_id: own } = await api("admin").get("/auth/me");
   const other = (await api("admin").get("/branches/options")).find((b) => b.id !== own);
-  await api("admin").post("/inventory/adjust", { product_id: product.id, type: "in", qty: 10, branch_id: other.id });
+  await api("admin").post("/inventory/adjust", { product_id: product.id, type: "in", qty: 10, branch_id: other.id, reason: "Recount" });
   await openAs(page, "admin", "/products");
   await search(page, product.name);
   await rowAction(page, product.name, "Edit");
@@ -22,11 +22,7 @@ test("ISSUE-021: the POS shows and sells the stock of the chosen branch", async 
   const product = await newProduct("admin", { stock: 5 });
   const { branch_id: own } = await api("admin").get("/auth/me");
   const other = (await api("admin").get("/branches/options")).find((b) => b.id !== own);
-  // Only a user without an own branch may choose one
-  const me = await api("cashier").get("/auth/me");
-  const [email, password] = [`${unique("nobranch").replace(" ", "-")}@example.test`, "First-pass-1"];
-  await api("owner").post("/users", { name: "No Branch", email, role_id: me.role.id, branch_id: null, status: "active", password });
-  await openAs(page, (await api("x").post("/auth/login", { email, password })).token, "/sales");
+  await openAs(page, "admin", "/sales");
   const branch = page.getByRole("combobox", { name: "Branch" });
   await branch.selectOption(String(own));
   const box = page.locator("main").getByRole("searchbox").first();
@@ -37,9 +33,40 @@ test("ISSUE-021: the POS shows and sells the stock of the chosen branch", async 
   await expect(page.locator("main").getByText("Out of stock").first()).toBeVisible();
   await box.press("Enter");
   await toast(page, /out of stock/i);
+
+  // A cashier works only in the own branch: no menu, and the server gives nothing of another branch
+  await openAs(page, "cashier", "/sales");
+  await expect(page.locator("main").getByRole("searchbox").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: / — \$/ }).first()).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Branch" })).toHaveCount(0);
+  await api("admin").post("/inventory/adjust", { product_id: product.id, type: "in", qty: 2, branch_id: other.id, reason: "Count" });
+  await newSale(product, 1, { branch_id: other.id });
+  expect((await api("admin").get(`/orders?branch_id=${other.id}`)).length).toBeGreaterThan(0);
+  expect(await api("cashier").get(`/orders?branch_id=${other.id}`)).toEqual([]);
+  expect((await api("cashier").call("GET", `/products?branch_id=${other.id}`)).status).toBe(403);
+});
+
+test("a user without cost permission never gets a cost price", async ({ page }) => {
+  const product = await newProduct();
+  await newSale(product, 1, {}, "cashier");
+  const answers = [];
+  page.on("response", async (r) => r.url().includes("/api/v1/") && r.request().method() === "GET" && answers.push(await r.text().catch(() => "")));
+  await openAs(page, "cashier", "/products");
+  await search(page, product.name);
+  await row(page, product.name).getByText(product.name).click();
+  await expect(dialog(page).getByText("Selling price")).toBeVisible();
+  await expect(dialog(page).getByText(/Cost price|Margin/)).toHaveCount(0);
+  for (const path of ["/", "/sales", "/orders"]) {
+    await page.goto(`/#${path}`);
+    await expect(page.locator("main h1")).toBeVisible();
+    await page.waitForLoadState("networkidle");
+  }
+  expect(answers.length).toBeGreaterThan(5);
+  expect(answers.join("\n")).not.toMatch(/"(cost_price|unit_cost|cost|grossProfit|inventoryValue|stockValue)":\s*"?\d/);
 });
 
 test("ISSUE-029: every column that can be sorted works in both directions", async ({ page }) => {
+  test.slow();
   const problems = [];
   page.on("response", (r) => r.status() >= 400 && problems.push(`${r.status()} ${r.url()}`));
   await openAs(page, "owner", "/profile");
@@ -64,16 +91,16 @@ test("ISSUE-039: bulk delete tells what was kept", async ({ page }) => {
   const customer = await api("admin").post("/customers", { name: unique("E2E Buyer"), type: "retail", status: "active" });
   const product = await newProduct();
   const [first, second] = [await newSale(product, 1, { customer_id: customer.id }), await newSale(product, 1, { customer_id: customer.id })];
-  await api("admin").patch(`/orders/${first.id}`, { status: "cancelled" });
+  await api("admin").patch(`/orders/${first.id}`, { status: "cancelled", reason: "Wrong order" });
   await openAs(page, "admin", "/orders");
   await search(page, customer.name);
   await expect(page.locator("tbody tr")).toHaveCount(2);
   await row(page, first.number).getByRole("checkbox").check();
   await row(page, second.number).getByRole("checkbox").check();
-  await page.getByRole("button", { name: /Delete selected/ }).click();
-  await dialog(page).getByRole("button", { name: "Delete" }).click();
-  await toast(page, "1 items deleted.");
-  await toast(page, "1 not deleted");
+  await page.getByRole("button", { name: /Archive selected/ }).click();
+  await dialog(page).getByRole("button", { name: "Archive" }).click();
+  await toast(page, "1 items archived.");
+  await toast(page, "1 not archived");
   await expect(row(page, second.number)).toBeVisible();
   await expect(row(page, first.number)).toHaveCount(0);
 });

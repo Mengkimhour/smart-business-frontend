@@ -102,7 +102,7 @@ test("a sale changes the reports by its net price, a refund takes it back", asyn
   const [, second] = await api("owner").get("/branches/options");
   const report = () => api("owner").get(`/reports/overview?range=today&branch_id=${second.id}`);
   const product = await newProduct("owner");
-  await api("owner").post("/inventory/adjust", { product_id: product.id, type: "in", qty: 5, branch_id: second.id });
+  await api("owner").post("/inventory/adjust", { product_id: product.id, type: "in", qty: 5, branch_id: second.id, reason: "Recount" });
   const before = await report();
   const sale = await newSale(product, 2, { branch_id: second.id }, "owner"); // 20.00 + 2.00 tax, cost 12.00
   const sold = await report();
@@ -117,11 +117,17 @@ test("a sale changes the reports by its net price, a refund takes it back", asyn
 });
 
 test("notifications: all are read after one click", async ({ page }) => {
+  // Other tests make new notifications at the same time: only those that exist now must be read
+  await newSale(await newProduct(), 1);
+  const before = (await api("admin").get("/notifications")).map((n) => n.id);
+  expect(before.length).toBeGreaterThan(0);
   await openAs(page, "admin", "/");
   await page.getByRole("button", { name: /Notifications/ }).click();
-  const all = page.getByRole("button", { name: /Mark all/ });
-  if (await all.isEnabled()) await all.click();
-  await expect.poll(async () => (await api("admin").get("/notifications")).every((n) => n.read)).toBe(true);
+  const saved = page.waitForResponse((r) => r.url().endsWith("/notifications/read"));
+  await page.getByRole("button", { name: /Mark all/ }).click();
+  expect((await saved).ok()).toBe(true);
+  const after = (await api("admin").get("/notifications")).filter((n) => before.includes(n.id));
+  expect(after.filter((n) => !n.read)).toEqual([]);
 });
 
 test("settings: a wrong exchange rate is refused, a cashier cannot change money settings", async ({ page }) => {

@@ -54,7 +54,7 @@ They click through the real page with the real API and a real PostgreSQL. They c
    E2E_API_URL=http://127.0.0.1:8010/api/v1 E2E_PASSWORD='…' npm run test:e2e
    ```
 
-Optional: `E2E_CHROMIUM` (path of an installed Chromium), `E2E_MAIL_LOG` (`storage/logs/laravel.log` of the API, for the password reset test), `E2E_OTHER_EMAIL` (owner of a second business with the same password, made with `php artisan sbs:create-owner`). Tests without their value are skipped.
+Optional: `E2E_CHROMIUM` (path of an installed Chromium), `E2E_MAIL_LOG` (`storage/logs/mail.log` of the API, for the password reset test), `E2E_OTHER_EMAIL` (owner of a second business with the same password, made with `php artisan sbs:create-owner`). Tests without their value are skipped.
 
 GitHub runs all of this on every push (`.github/workflows/tests.yml`). If the API repository is private, add a token that may read it as the secret `BACKEND_REPO_TOKEN`.
 

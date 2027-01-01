@@ -24,7 +24,8 @@ export function reportTable(tab, data, { t, money }) {
         [total, Number(s.orders), money(s.revenue)],
         [t("reports.taxCollected"), "", money(s.tax)],
         [t("reports.refunds"), Number(s.refundCount) || 0, money(s.refunds)],
-        ...(s.cashRounding ? [[t("pos.cashRounding"), "", money(s.cashRounding)]] : []),
+        // Exact in riel: one rounding is often less than a cent
+        ...(s.cashRoundingRiel ? [[`${t("pos.cashRounding")} (KHR)`, "", Number(s.cashRoundingRiel)]] : []),
       ],
     };
   }

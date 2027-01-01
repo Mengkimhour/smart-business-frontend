@@ -95,6 +95,7 @@ test.describe("inventory", () => {
     await rowAction(page, product.name, "Adjust stock");
     await dialog(page).getByText("Decrease", { exact: false }).click();
     await dialog(page).getByLabel(/^Qty/).fill("30");
+    await dialog(page).getByLabel(/^Reason/).fill("Broken");
     await dialog(page).getByRole("button", { name: "Save" }).click();
     await expect(dialog(page).getByText(/stock/i).last()).toBeVisible();
     expect(await stockOf(product.id)).toBe(20);

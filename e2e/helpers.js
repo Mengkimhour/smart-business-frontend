@@ -59,7 +59,8 @@ export async function openAs(page, role, path = "/") {
 }
 
 let counter = 0;
-export const unique = (text) => `${text} ${Date.now().toString(36)}${(counter++).toString(36)}`;
+// The worker number: two workers can ask for a name in the same millisecond
+export const unique = (text) => `${text} ${Date.now().toString(36)}${process.env.TEST_PARALLEL_INDEX ?? ""}x${(counter++).toString(36)}`;
 
 /** A new product with stock in the branch of the user, so tests do not disturb each other. */
 export async function newProduct(role = "admin", values = {}) {

@@ -58,10 +58,11 @@ test("cancel gives the stock back once", async ({ page }) => {
   await openAs(page, "manager", "/orders");
   await search(page, sale.number);
   await rowAction(page, sale.number, "Cancel order");
+  await dialog(page).getByLabel(/^Reason/).fill("Wrong order");
   await dialog(page).getByRole("button", { name: "Cancel order" }).click();
   await expect(row(page, sale.number).getByText("Cancelled")).toBeVisible();
   expect(await stockOf(product.id)).toBe(20);
-  await api("manager").call("PATCH", `/orders/${sale.id}`, { status: "cancelled" });
+  await api("manager").call("PATCH", `/orders/${sale.id}`, { status: "cancelled", reason: "Wrong order" });
   expect(await stockOf(product.id)).toBe(20);
   // A cancelled sale cannot come back
   expect((await api("manager").call("PATCH", `/orders/${sale.id}`, { status: "completed" })).status).toBe(422);
@@ -77,4 +78,65 @@ test("a cashier cannot refund, and a completed sale cannot be deleted", async ({
   await openAs(page, "admin", "/orders");
   expect((await api("cashier").call("GET", `/orders/${sale.id}/refund-options`)).status).toBe(403);
   expect((await api("admin").call("DELETE", `/orders/${sale.id}`)).status).toBe(422);
+});
+
+test("a cashier asks to cancel a paid order, and a manager approves it", async ({ page }) => {
+  const product = await newProduct();
+  const sale = await newSale(product, 3, {}, "cashier");
+  const report = async () => (await api("owner").get("/reports/overview?range=today")).sales;
+  // The server refuses the direct way, whatever the page shows
+  expect((await api("cashier").call("POST", `/orders/${sale.id}/cancel`, { reason: "My own decision" })).status).toBe(403);
+
+  await openAs(page, "cashier", "/orders");
+  await search(page, sale.number);
+  await rowAction(page, sale.number, "Ask to cancel");
+  await dialog(page).getByLabel(/^Reason/).fill("Customer changed his mind");
+  await dialog(page).getByRole("button", { name: "Ask to cancel" }).click();
+  await expect(row(page, sale.number).getByText("Cancellation requested")).toBeVisible();
+  expect(await stockOf(product.id)).toBe(17);
+
+  await openAs(page, "manager", "/orders");
+  await search(page, sale.number);
+  await rowAction(page, sale.number, "Approve cancellation");
+  await expect(dialog(page).getByText("Customer changed his mind")).toBeVisible();
+  const before = await report();
+  await dialog(page).getByRole("button", { name: "Approve cancellation" }).click();
+  await expect(row(page, sale.number).getByText("Cancelled")).toBeVisible();
+  expect(await stockOf(product.id)).toBe(20);
+  // The sale stays in the history, and the money back is its own record
+  const order = await api("manager").get(`/orders/${sale.id}`);
+  expect(order).toMatchObject({ status: "cancelled", payment_status: "refunded", refunded_total: sale.total, cancel_reason: "Customer changed his mind" });
+  expect((await report()).refundCount).toBeGreaterThan(before.refundCount);
+
+  await row(page, sale.number).getByText(sale.number).click();
+  await expect(dialog(page).getByText(/^Cancelled by/)).toBeVisible();
+});
+
+test("a rejected request leaves the order as it was", async ({ page }) => {
+  const product = await newProduct();
+  const sale = await newSale(product, 1, {}, "cashier");
+  await api("cashier").post(`/orders/${sale.id}/cancellation-requests`, { reason: "Wrong size" });
+  await openAs(page, "manager", "/orders");
+  await search(page, sale.number);
+  await rowAction(page, sale.number, "Reject request");
+  await dialog(page).getByLabel(/^Note/).fill("The goods were used");
+  await dialog(page).getByRole("button", { name: "Reject request" }).click();
+  await expect(row(page, sale.number).getByText("Cancellation requested")).toHaveCount(0);
+  expect(await api("manager").get(`/orders/${sale.id}`)).toMatchObject({ status: "completed", payment_status: "paid", cancellation_request: null });
+  expect(await stockOf(product.id)).toBe(19);
+});
+
+test("a cancelled order is archived, not deleted", async ({ page }) => {
+  const product = await newProduct();
+  const sale = await newSale(product, 1);
+  await api("manager").post(`/orders/${sale.id}/cancel`, { reason: "Test of the archive" });
+  await openAs(page, "admin", "/orders");
+  await search(page, sale.number);
+  await row(page, sale.number).getByRole("button", { name: "Archive" }).click();
+  await dialog(page).getByRole("button", { name: "Archive" }).click();
+  await expect(row(page, sale.number)).toHaveCount(0);
+  await page.goto(`/#/orders?archived=1&q=${sale.number}`);
+  await page.reload();
+  await expect(row(page, sale.number).getByText("Archived")).toBeVisible();
+  expect((await api("admin").get(`/orders/${sale.id}`)).number).toBe(sale.number);
 });

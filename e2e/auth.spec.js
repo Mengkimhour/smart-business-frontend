@@ -78,7 +78,8 @@ test("reset a forgotten password with the link from the email", async ({ page })
   await page.getByRole("button", { name: "Send reset link" }).click();
   await expect(page.getByText("Check your email")).toBeVisible();
 
-  const find = () => fs.readFileSync(log, "utf8").match(new RegExp(`/#/reset-password\\?[^\\s"<]*${encodeURIComponent(user.email).replace(/[.%]/g, "\\$&")}[^\\s"<]*`))?.[0];
+  // The file is made with the first email
+  const find = () => fs.existsSync(log) && fs.readFileSync(log, "utf8").match(new RegExp(`/#/reset-password\\?[^\\s"<\\])]*${encodeURIComponent(user.email).replace(/[.%]/g, "\\$&")}[^\\s"<\\])]*`))?.[0];
   await expect.poll(find).toBeTruthy();
   await page.goto(find().replace(/&amp;/g, "&"));
   await expect(page.getByLabel("Email")).toHaveValue(user.email);

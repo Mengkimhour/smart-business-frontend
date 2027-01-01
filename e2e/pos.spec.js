@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { api, dialog, newProduct, openAs, stockOf, toast, unique } from "./helpers.js";
+import { api, dialog, newProduct, openAs, password, stockOf, toast, unique, USERS } from "./helpers.js";
 
 const cart = (page) => page.locator("main").getByRole("button", { name: /^Charge/ });
 
@@ -54,7 +54,7 @@ for (const currency of ["USD", "KHR"]) {
 
 test("wholesale price with a discount", async ({ page }) => {
   const product = await newProduct();
-  await openAs(page, "cashier", "/sales");
+  await openAs(page, "manager", "/sales");
   await page.getByRole("tab", { name: "Wholesale" }).click();
   await addToCart(page, product, 1);
   await page.getByRole("spinbutton", { name: `Qty: ${product.name}` }).fill("2.5");
@@ -63,6 +63,63 @@ test("wholesale price with a discount", async ({ page }) => {
   await expect(dialog(page).getByRole("button", { name: "New sale" })).toBeVisible();
   // 2.5 × 8.00 = 20.00 · − 12.5 % = 17.50 · + 10 % tax = 19.25
   expect((await lastOrder(product))[0]).toMatchObject({ mode: "wholesale", subtotal: 20, discount: 2.5, tax: 1.75, total: 19.25 });
+});
+
+test("a discount above the limit and wholesale need a manager at the till", async ({ page }) => {
+  const product = await newProduct();
+  await openAs(page, "cashier", "/sales");
+  await page.getByRole("tab", { name: "Wholesale" }).click();
+  await addToCart(page, product, 1);
+  await page.getByLabel(/Discount/).first().fill("15");
+  const charge = page.getByRole("button", { name: /^Charge/ }).first();
+  await expect(charge).toBeDisabled();
+  await page.getByRole("button", { name: "Ask a manager" }).first().click();
+  await dialog(page).getByLabel(/^Email of the manager/).fill(USERS.manager);
+  await dialog(page).getByLabel(/^Password/).fill("not-the-password");
+  await dialog(page).getByLabel(/^Reason/).fill("Regular customer");
+  await dialog(page).getByRole("button", { name: "Confirm" }).click();
+  await expect(dialog(page).getByText("Invalid email or password.")).toBeVisible();
+  await dialog(page).getByLabel(/^Password/).fill(password());
+  await dialog(page).getByRole("button", { name: "Confirm" }).click();
+  await expect(page.getByText(/^Approved by/).first()).toBeVisible();
+  await pay(page, "Card");
+  await expect(dialog(page).getByRole("button", { name: "New sale" })).toBeVisible();
+  const [order] = await lastOrder(product);
+  expect(order).toMatchObject({ mode: "wholesale", discount_percent: 15, subtotal: 8, discount: 1.2 });
+  expect(order.approved_by).toBeTruthy();
+  // The server has the same rule without the page
+  const again = await api("cashier").call("POST", "/pos/checkout", { items: [{ product_id: product.id, qty: 1 }], branch_id: order.branch_id, payment_method: "card", currency: "USD", mode: "standard", discount_percent: 15, idempotency_key: `e2e-no-approval-${product.id}` });
+  expect(again.status).toBe(422);
+});
+
+test("cash in riel is rounded on the page, on the receipt and in the report", async ({ page }) => {
+  const email = process.env.E2E_OTHER_EMAIL;
+  test.skip(!email, "E2E_OTHER_EMAIL is not set (owner of a second business, same password)");
+  // The second business: this setting must not change the other tests
+  const { data: { token } } = await api("x").call("POST", "/auth/login", { email, password: password() });
+  const shop = api(token);
+  const branch = (await shop.get("/branches/options"))[0];
+  const settings = await shop.get("/settings");
+  await shop.put("/settings", { exchange_rate: 4047, tax_rate: 10, currency: "KHR", cash_rounding_increment: 100, cash_rounding_method: "nearest" });
+  const name = unique("E2E Riel");
+  const category = await shop.post("/categories", { name, status: "active" });
+  const product = await shop.post("/products", { name, sku: name.replace(/\W+/g, "-"), category_id: category.id, cost_price: 6, selling_price: 10, stock: 0, unit: "pcs", status: "active" });
+  await shop.post("/inventory/adjust", { product_id: product.id, type: "in", qty: 5, branch_id: branch.id, reason: "Opening stock" });
+
+  await openAs(page, token, "/sales");
+  await addToCart(page, product, 1);
+  await page.getByRole("button", { name: /^Charge/ }).first().click();
+  // $11.00 × 4,047 = ៛44,517 → ៛44,500
+  await expect(dialog(page).getByText("៛44,500").first()).toBeVisible();
+  await dialog(page).getByRole("spinbutton").fill("45000");
+  await dialog(page).getByRole("button", { name: "Complete sale" }).click();
+  await expect(page.locator("#print-area")).toContainText("-៛17");
+  await expect(page.locator("#print-area")).toContainText("៛500");
+  const [order] = await shop.get(`/orders?search=&per_page=1`);
+  expect(order).toMatchObject({ total: 11, total_in_currency: 44517, cash_rounding: -17, payable_in_currency: 44500, received: 45000, change: 500 });
+  expect((await shop.get("/reports/overview?range=today")).sales.cashRoundingRiel).toBe(-17);
+  await shop.post(`/orders/${order.id}/cancel`, { reason: "End of the test" });
+  await shop.put("/settings", { cash_rounding_increment: settings.cash_rounding_increment ?? 0, currency: settings.currency });
 });
 
 test("a double click saves one sale", async ({ page }) => {

@@ -53,15 +53,15 @@ export const LAYOUT_THEME_DEFAULTS = { sidebar: SIDEBAR_DEFAULTS, navbar: NAVBAR
 /** Ready-made looks. `null` fields fall back to the theme (light/dark) colors. */
 export const SIDEBAR_PRESETS = {
   default: { labelKey: "layout.presetDefault", colors: {} },
-  clean: { labelKey: "layout.presetClean", colors: { bg: "#ffffff", text: "#334155", muted: "#94a3b8", hoverBg: "#f8fafc", activeBg: "#eef2fb", activeText: "#2d4a9e", border: "#f1f5f9" }, layout: { radius: 10, shadow: false } },
+  clean: { labelKey: "layout.presetClean", colors: { bg: "#ffffff", text: "#334155", muted: "#56657b", hoverBg: "#f8fafc", activeBg: "#eef2fb", activeText: "#2d4a9e", border: "#f1f5f9" }, layout: { radius: 10, shadow: false } },
   minimal: { labelKey: "layout.presetMinimal", colors: {}, layout: { showBorder: false, showGroupChevrons: false, radius: 6, dotStyle: "none" } },
-  modern: { labelKey: "layout.presetModern", colors: { bg: "#0f172a", text: "#cbd5e1", muted: "#64748b", hoverBg: "#1e293b", activeBg: "#2d4a9e", activeText: "#ffffff", border: "#1e293b" }, layout: { radius: 12, shadow: true } },
+  modern: { labelKey: "layout.presetModern", colors: { bg: "#0f172a", text: "#cbd5e1", muted: "#94a3b8", hoverBg: "#1e293b", activeBg: "#2d4a9e", activeText: "#ffffff", border: "#1e293b" }, layout: { radius: 12, shadow: true } },
   compact: { labelKey: "layout.presetCompact", colors: {}, layout: { compact: true, width: 230, itemHeight: 38, iconSize: 16, childIndent: 32 } },
   dark: { labelKey: "layout.presetDark", colors: { bg: "#111a2e", text: "#b3bfd3", muted: "#8592ab", hoverBg: "#182640", activeBg: "rgb(99 131 219 / 0.24)", activeText: "#b7c6ec", border: "#233049" } },
   navy: { labelKey: "layout.presetNavy", colors: { bg: "#1f326b", text: "#e2e8f0", muted: "#94a3b8", hoverBg: "#263e85", activeBg: "#2d4a9e", activeText: "#ffffff", border: "#263e85" } },
   midnight: { labelKey: "layout.presetMidnight", colors: { bg: "#0f172a", text: "#e2e8f0", muted: "#94a3b8", hoverBg: "#1e293b", activeBg: "#1e3a8a", activeText: "#ffffff", border: "#1e293b" } },
-  slate: { labelKey: "layout.presetSlate", colors: { bg: "#f8fafc", text: "#0f172a", muted: "#64748b", hoverBg: "#e2e8f0", activeBg: "#dbeafe", activeText: "#1d4ed8", border: "#e2e8f0" } },
-  forest: { labelKey: "layout.presetForest", colors: { bg: "#14532d", text: "#dcfce7", muted: "#86efac", hoverBg: "#166534", activeBg: "#16a34a", activeText: "#ffffff", border: "#166534" } },
+  slate: { labelKey: "layout.presetSlate", colors: { bg: "#f8fafc", text: "#0f172a", muted: "#56657b", hoverBg: "#e2e8f0", activeBg: "#dbeafe", activeText: "#1d4ed8", border: "#e2e8f0" } },
+  forest: { labelKey: "layout.presetForest", colors: { bg: "#14532d", text: "#dcfce7", muted: "#86efac", hoverBg: "#166534", activeBg: "#15803d", activeText: "#ffffff", border: "#166534" } },
   plum: { labelKey: "layout.presetPlum", colors: { bg: "#3b0764", text: "#f3e8ff", muted: "#c4b5fd", hoverBg: "#4c1d95", activeBg: "#7c3aed", activeText: "#ffffff", border: "#4c1d95" } },
 };
 
@@ -120,14 +120,25 @@ export function normalizeLayoutTheme(raw) {
   return { sidebar: s, navbar: n };
 }
 
-/** Relative luminance helper → decide if a custom background is dark (for auto-contrast). */
-export function isDarkColor(hex) {
+/** Relative luminance (WCAG) of "#rrggbb", or null for any other value. */
+function luminance(hex) {
   if (!hex || !/^#[0-9a-f]{6}$/i.test(hex)) return null;
   const r = parseInt(hex.slice(1, 3), 16) / 255;
   const g = parseInt(hex.slice(3, 5), 16) / 255;
   const b = parseInt(hex.slice(5, 7), 16) / 255;
   const lin = (c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
-  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b) < 0.4;
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+}
+
+/** Is a custom background dark? At 0.18, white and black text have the same contrast. */
+export function isDarkColor(hex) {
+  const value = luminance(hex);
+  return value === null ? null : value < 0.18;
+}
+
+function contrast(a, b) {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
 }
 
 /** Derive sensible text/hover/active colors when the user only picked a background. */
@@ -136,7 +147,9 @@ export function autoColors(colors = {}) {
   if (dark === null) return colors;
   const auto = dark
     ? { text: "#e2e8f0", muted: "#94a3b8", hoverBg: "rgba(255,255,255,0.08)", activeBg: "rgba(255,255,255,0.14)", activeText: "#ffffff", border: "rgba(255,255,255,0.10)" }
-    : { text: "#0f172a", muted: "#64748b", hoverBg: "rgba(15,23,42,0.05)", activeBg: "rgba(45,74,158,0.12)", activeText: "#2d4a9e", border: "rgba(15,23,42,0.08)" };
+    : { text: "#0f172a", muted: "#56657b", hoverBg: "rgba(15,23,42,0.05)", activeBg: "rgba(45,74,158,0.12)", activeText: "#2d4a9e", border: "rgba(15,23,42,0.08)" };
+  // On a medium background the quiet colour is hard to read: then use the normal text colour
+  if (contrast(auto.muted, colors.bg) < 4.5) auto.muted = auto.text;
   const out = { ...colors };
   Object.entries(auto).forEach(([k, v]) => {
     if (!out[k]) out[k] = v;
