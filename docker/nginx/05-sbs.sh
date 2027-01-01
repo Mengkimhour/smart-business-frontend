@@ -33,7 +33,7 @@ if [ "${SBS_TLS:-on}" = on ] && [ -f "$live/fullchain.pem" ]; then
     (while sleep 6h; do nginx -s reload; done) &
 elif [ "${SBS_TLS:-on}" = on ]; then
     mode=first-certificate
-    echo "sbs: there is no certificate for $SBS_DOMAIN yet. Only the check of Let's Encrypt is answered. See docs/DEPLOYMENT.md." >&2
+    echo "sbs: there is no certificate for $SBS_DOMAIN yet. Only the check of Let's Encrypt is answered. See DEPLOYMENT.md." >&2
 else
     mode=http
 fi

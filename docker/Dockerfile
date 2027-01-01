@@ -19,4 +19,10 @@ RUN rm -rf /usr/share/nginx/html/* /etc/nginx/conf.d/default.conf \
 COPY docker/nginx/conf/ /etc/nginx/sbs/
 COPY --chmod=755 docker/nginx/05-sbs.sh /docker-entrypoint.d/05-sbs.sh
 COPY --from=build /app/dist /usr/share/nginx/html
+
+# Given by docker/release/build.sh of the backend project, so that everybody can see which code is inside
+ARG VERSION=dev REVISION=unknown
+LABEL org.opencontainers.image.title="Angkor Mart frontend (nginx)" \
+      org.opencontainers.image.version="$VERSION" \
+      org.opencontainers.image.revision="$REVISION"
 EXPOSE 80 443
