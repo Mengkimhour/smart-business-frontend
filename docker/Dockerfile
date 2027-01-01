@@ -12,6 +12,8 @@ ENV VITE_API_URL=/api/v1 VITE_USE_MOCK=false
 RUN npm run build
 
 FROM nginx:1.30-alpine
+# Security fixes that are newer than the base image
+RUN apk upgrade --no-cache
 # The access log of the image is removed: it writes whole addresses, also the code of a Google sign-in.
 # The only access log is the one in conf/common.conf.
 RUN rm -rf /usr/share/nginx/html/* /etc/nginx/conf.d/default.conf \
@@ -19,4 +21,10 @@ RUN rm -rf /usr/share/nginx/html/* /etc/nginx/conf.d/default.conf \
 COPY docker/nginx/conf/ /etc/nginx/sbs/
 COPY --chmod=755 docker/nginx/05-sbs.sh /docker-entrypoint.d/05-sbs.sh
 COPY --from=build /app/dist /usr/share/nginx/html
+
+# Given by docker/release/build.sh of the backend project, so that everybody can see which code is inside
+ARG VERSION=dev REVISION=unknown
+LABEL org.opencontainers.image.title="Angkor Mart frontend (nginx)" \
+      org.opencontainers.image.version="$VERSION" \
+      org.opencontainers.image.revision="$REVISION"
 EXPOSE 80 443
