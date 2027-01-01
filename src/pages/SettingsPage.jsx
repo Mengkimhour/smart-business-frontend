@@ -90,7 +90,7 @@ export function ProfileTab() {
 }
 
 /* ---------------- General (business + currency) ---------------- */
-function GeneralTab({ canEdit, canEditMoney, canEditBakong, settings, onSaved }) {
+function GeneralTab({ canEdit, canEditMoney, settings, onSaved }) {
   const { t } = useI18n();
   const { update } = useSettings();
   const toast = useToast();
@@ -123,7 +123,6 @@ function GeneralTab({ canEdit, canEditMoney, canEditBakong, settings, onSaved })
         low_stock_threshold: Number(form.low_stock_threshold) || 0,
         // The rate and the tax change every price: only for users with that permission
         ...(canEditMoney ? { currency: form.currency, exchange_rate: Number(form.exchange_rate), tax_rate: Number(form.tax_rate) || 0 } : {}),
-        ...(canEditBakong ? { bakong_account_id: text("bakong_account_id") || null, bakong_merchant_name: text("bakong_merchant_name") || null, bakong_merchant_city: text("bakong_merchant_city") || null } : {}),
       });
       onSaved(saved);
       toast.success(t("settings.saved"));
@@ -222,28 +221,6 @@ function GeneralTab({ canEdit, canEditMoney, canEditBakong, settings, onSaved })
           </CardFooter>
         )}
       </Card>
-
-      {canEditBakong && (
-        <Card>
-          <CardHeader title={t("settings.bakongSection")} description={t("settings.bakongHint")} />
-          <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            <Field label={t("settings.bakongAccountId")} htmlFor="s-bakong-id" error={errors.bakong_account_id}>
-              <Input id="s-bakong-id" value={form.bakong_account_id || ""} maxLength={32} placeholder="name@bank" onChange={(e) => set("bakong_account_id", e.target.value)} error={!!errors.bakong_account_id} />
-            </Field>
-            <Field label={t("settings.bakongMerchantName")} htmlFor="s-bakong-name" error={errors.bakong_merchant_name}>
-              <Input id="s-bakong-name" value={form.bakong_merchant_name || ""} maxLength={25} onChange={(e) => set("bakong_merchant_name", e.target.value)} error={!!errors.bakong_merchant_name} />
-            </Field>
-            <Field label={t("settings.bakongMerchantCity")} htmlFor="s-bakong-city" error={errors.bakong_merchant_city}>
-              <Input id="s-bakong-city" value={form.bakong_merchant_city || ""} maxLength={15} onChange={(e) => set("bakong_merchant_city", e.target.value)} error={!!errors.bakong_merchant_city} />
-            </Field>
-          </CardContent>
-          <CardFooter>
-            <Button type="submit" loading={saving}>
-              {t("common.saveChanges")}
-            </Button>
-          </CardFooter>
-        </Card>
-      )}
     </form>
   );
 }
@@ -516,7 +493,7 @@ export default function SettingsPage() {
         </Card>
         <div className="min-w-0">
           {tab === "profile" && <ProfileTab />}
-          {tab === "general" && business(() => <GeneralTab canEdit={canEdit} canEditMoney={canEditMoney} canEditBakong={can("bakong.update")} settings={settings} onSaved={setData} />)}
+          {tab === "general" && business(() => <GeneralTab canEdit={canEdit} canEditMoney={canEditMoney} settings={settings} onSaved={setData} />)}
           {tab === "appearance" && <PreferencesTab />}
           {tab === "notifications" && business(() => <NotificationsTab canEdit={canEdit} settings={settings} onSaved={setData} />)}
           {tab === "security" && <SecurityTab />}

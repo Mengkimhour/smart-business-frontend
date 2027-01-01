@@ -29,7 +29,6 @@ import { api, errorKey, errorMessage, requestKey } from "../services/api.js";
 import { useDebounce } from "../hooks/index.js";
 import { PageHeader } from "../components/layout/PageHeader.jsx";
 import { Receipt } from "../components/pos/Receipt.jsx";
-import { QrPaymentDialog } from "../components/pos/QrPaymentDialog.jsx";
 import { QtyInput } from "../components/pos/QtyInput.jsx";
 import { RefundLookup } from "../components/pos/RefundLookup.jsx";
 import {
@@ -70,7 +69,7 @@ export default function POSPage() {
   const { user, can } = useAuth();
   const toast = useToast();
 
-  // What the page needs once: branches, categories, QR status and the current rate and tax
+  // What the page needs once: branches, categories and the current rate and tax
   const [setup, setSetup] = useState(null);
   const [setupError, setSetupError] = useState(null);
   const [branchId, setBranchId] = useState(null);
@@ -95,7 +94,6 @@ export default function POSPage() {
   const [paying, setPaying] = useState(false);
   const [payError, setPayError] = useState(null);
   const [completed, setCompleted] = useState(null);
-  const [pendingPayment, setPendingPayment] = useState(null);
   const [refundOpen, setRefundOpen] = useState(false);
   // One key per cart: a repeated request (double click, lost connection) saves one sale
   const saleKey = useRef(requestKey());
@@ -107,15 +105,14 @@ export default function POSPage() {
   const loadSetup = useCallback(async () => {
     setSetupError(null);
     try {
-      const [branchRows, categories, config] = await Promise.all([
+      const [branchRows, categories] = await Promise.all([
         api.branchOptions(),
         // Without this permission the products are simply not grouped
         api.list("categories", { perPage: 200, filters: { status: "active" }, sort: { key: "name", dir: "asc" } }).catch(() => ({ data: [] })),
-        api.posConfig().catch(() => null),
         // The rate and the tax may have changed since the user signed in
         reloadSettings(),
       ]);
-      setSetup({ branches: branchRows, categories: categories.data, qr: config?.qr || { enabled: false, reason: "not_available" } });
+      setSetup({ branches: branchRows, categories: categories.data });
     } catch (e) {
       setSetupError(e);
     }
@@ -287,11 +284,8 @@ export default function POSPage() {
       });
 
       resetSale();
-      if (order.status === "pending" && order.payment_status !== "paid") setPendingPayment(order);
-      else {
-        setCompleted(order);
-        toast.success(t("pos.saleCompletedHint", { number: order.number }));
-      }
+      setCompleted(order);
+      toast.success(t("pos.saleCompletedHint", { number: order.number }));
       loadProducts();
     } catch (err) {
       if (err.status === 409) {
@@ -315,17 +309,6 @@ export default function POSPage() {
     return undefined;
   };
 
-  const qr = setup?.qr || { enabled: false, reason: "not_available" };
-
-  const onQrPaid = useCallback(
-    (sale) => {
-      setPendingPayment(null);
-      setCompleted(sale);
-      toast.success(t("pos.saleCompletedHint", { number: sale.number }));
-    },
-    [t, toast]
-  );
-
   const quickAmounts = useMemo(() => {
     const set = new Set([displayTotal]);
 
@@ -344,7 +327,6 @@ export default function POSPage() {
     { key: "cash", label: t("common.cash"), icon: Banknote },
     { key: "card", label: t("common.card"), icon: CreditCard },
     { key: "bank_transfer", label: t("common.bankTransfer"), icon: Landmark },
-    { key: "qr", label: t("common.qr"), icon: ScanBarcode, disabled: !qr.enabled },
   ];
 
   const cartContent = (inModal) => (
@@ -879,7 +861,7 @@ export default function POSPage() {
             </p>
 
             <div
-              className="grid grid-cols-2 gap-2"
+              className="grid grid-cols-1 gap-2 sm:grid-cols-3"
               role="radiogroup"
             >
               {methods.map((m) => (
@@ -888,10 +870,9 @@ export default function POSPage() {
                   type="button"
                   role="radio"
                   aria-checked={method === m.key}
-                  disabled={m.disabled}
                   onClick={() => setMethod(m.key)}
                   className={cn(
-                    "flex items-center gap-2 rounded-md border px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-50",
+                    "flex items-center gap-2 rounded-md border px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 sm:flex-col sm:gap-1 sm:px-1",
                     method === m.key
                       ? "border-primary bg-primary-50 text-primary-700"
                       : "border-border text-fg-secondary hover:bg-surface-hover"
@@ -905,7 +886,6 @@ export default function POSPage() {
                 </button>
               ))}
             </div>
-            {!qr.enabled && <p className="mt-2 text-xs text-fg-muted">{t(`pos.qr.reason.${qr.reason || "not_available"}`)}</p>}
           </div>
 
           {method === "cash" && (
@@ -943,8 +923,6 @@ export default function POSPage() {
             </Field>
           )}
 
-          {method === "qr" && <Alert variant={qr.mode === "production" ? "info" : "warning"}>{t(qr.mode === "production" ? "pos.qr.payHint" : "pos.qr.testOnly")}</Alert>}
-
           {method === "cash" && (
           <div className="flex items-center justify-between rounded-md border border-border px-3 py-2 text-sm">
             <span className="text-fg-secondary">
@@ -965,19 +943,6 @@ export default function POSPage() {
           )}
         </div>
       </Modal>
-
-      {pendingPayment && (
-        <QrPaymentDialog
-          key={pendingPayment.id}
-          sale={pendingPayment}
-          mode={qr.mode}
-          onPaid={onQrPaid}
-          onClose={() => {
-            setPendingPayment(null);
-            loadProducts();
-          }}
-        />
-      )}
 
       {refundOpen && <RefundLookup onClose={() => setRefundOpen(false)} onSaved={loadProducts} />}
 
@@ -1008,7 +973,7 @@ export default function POSPage() {
           </>
         }
       >
-        {completed && <Receipt sale={completed} isTest={completed.payment_method === "qr" && qr.mode !== "production"} />}
+        {completed && <Receipt sale={completed} />}
       </Modal>
     </>
   );

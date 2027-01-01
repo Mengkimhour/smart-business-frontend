@@ -67,11 +67,8 @@ const httpApi = {
   inventorySummary: (params) => http.get("/inventory/summary", params),
   expensesSummary: (params) => http.get("/expenses/summary", params),
 
-  posConfig: () => http.get("/pos/config"),
   checkout: (payload) => http.post("/pos/checkout", payload),
-  checkPayment: (id) => http.post(`/payments/${id}/check`),
   reviewPayment: (id, payload) => http.post(`/payments/${id}/review`, payload),
-  mockConfirmPayment: (id) => http.post(`/payments/${id}/mock-confirm`),
   updateOrder: (id, payload) => http.patch(`/orders/${id}`, payload),
   markOrderPaid: (id, payload) => http.post(`/orders/${id}/mark-paid`, payload),
   refundOptions: (id) => http.get(`/orders/${id}/refund-options`),

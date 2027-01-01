@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ClipboardList, CheckCircle2, BadgeDollarSign, Ban, RefreshCw, RotateCcw, ShieldQuestion } from "lucide-react";
+import { ClipboardList, CheckCircle2, BadgeDollarSign, Ban, RotateCcw, ShieldQuestion } from "lucide-react";
 import { useI18n } from "../i18n/index.jsx";
 import { formatRate } from "../services/currency.js";
 import { useAuth } from "../context/AuthContext.jsx";
@@ -12,7 +12,8 @@ import { RefundDialog } from "../components/orders/RefundDialog.jsx";
 import { ConfirmRefundDialog, MarkPaidDialog, PaymentReviewDialog } from "../components/orders/PaymentDialogs.jsx";
 import { Button, ConfirmDialog, useToast } from "../components/ui/index.js";
 
-export const PAYMENT_LABEL = { cash: "common.cash", card: "common.card", bank_transfer: "common.bankTransfer", qr: "common.qr" };
+/** "qr" is only for old records: Bakong KHQR cannot be chosen any more. */
+export const PAYMENT_LABEL = { cash: "common.cash", card: "common.card", bank_transfer: "common.bankTransfer", qr: "common.oldQr" };
 
 /** Refunds of one order, with the button to confirm a bank refund. */
 function OrderRefunds({ order, t, fmt, onChanged }) {
@@ -171,17 +172,6 @@ export default function OrdersPage() {
     }
   };
 
-  /** Ask the bank now. The server never marks a payment as paid without its answer. */
-  const checkPayment = async (row) => {
-    try {
-      const { sale, payment } = await api.checkPayment(row.payment_id);
-      toast.info(t(payment.status === "pending" ? "payments.stillWaiting" : "payments.checked", { status: t(`status.${payment.status}`), order: sale.number }));
-    } catch (err) {
-      toast.error(errorMessage(err, t));
-    }
-    reload();
-  };
-
   const config = useMemo(
     () => ({
       resource: "orders",
@@ -243,13 +233,11 @@ export default function OrdersPage() {
         { key: "to", labelKey: "common.to", type: "date" },
       ],
       rowActions: (row) => {
-        const review = row.payment_record_status === "needs_review";
-        const waiting = row.status === "pending" && row.payment_status === "unpaid";
-        const qr = row.payment_method === "qr";
+        // An old QR payment without a final result: a manager compares it with the bank
+        const review = row.payment_unresolved;
         return [
           review && canReview && { key: "review", labelKey: "payments.reviewTitle", icon: ShieldQuestion, onClick: () => setDialog({ type: "review", row }) },
-          waiting && qr && !review && { key: "check", labelKey: "payments.checkNow", icon: RefreshCw, permission: ["sales.create", "payments.approve"], onClick: () => checkPayment(row) },
-          row.payment_status === "unpaid" && !qr && row.status !== "cancelled" && { key: "paid", labelKey: "orders.markPaid", icon: BadgeDollarSign, permission: "orders.approve", onClick: () => setDialog({ type: "paid", row }) },
+          row.payment_status === "unpaid" && !review && row.status !== "cancelled" && { key: "paid", labelKey: "orders.markPaid", icon: BadgeDollarSign, permission: "orders.approve", onClick: () => setDialog({ type: "paid", row }) },
           row.status === "pending" && row.payment_status === "paid" && { key: "complete", labelKey: "orders.markCompleted", icon: CheckCircle2, permission: "orders.update", onClick: () => run(() => api.updateOrder(row.id, { status: "completed" })) },
           row.status === "completed" && ["paid", "partially_refunded"].includes(row.payment_status) && { key: "refund", labelKey: "refunds.action", icon: RotateCcw, permission: "refunds.create", onClick: () => setDialog({ type: "refund", row }) },
           row.status !== "cancelled" && !(row.refunded_total > 0) && !review && { key: "cancel", labelKey: "orders.cancelOrder", icon: Ban, danger: true, separator: true, permission: "orders.update", onClick: () => setCancelTarget(row) },

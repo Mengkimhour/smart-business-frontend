@@ -47,7 +47,6 @@ jobs:
       DB_PASSWORD: test-only
       CACHE_DRIVER: database
       MAIL_MAILER: log
-      BAKONG_DRIVER: mock
       API_REQUESTS_PER_MINUTE: 3000
       SIGN_IN_REQUESTS_PER_MINUTE: 300
       PHP_CLI_SERVER_WORKERS: 8

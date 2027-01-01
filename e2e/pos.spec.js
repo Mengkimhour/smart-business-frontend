@@ -121,19 +121,26 @@ test("not more than the stock of the branch, not less cash than the total", asyn
   expect(await lastOrder(product)).toHaveLength(0);
 });
 
-test("KHQR in test mode: marked as a test, unpaid until it is confirmed", async ({ page }) => {
-  const config = await api("cashier").get("/pos/config");
-  test.skip(config.qr.mode !== "mock", "The API does not use the local QR test driver");
+test("only cash, card and bank transfer can be chosen, and the server refuses a QR payment", async ({ page }) => {
   const product = await newProduct();
-  await openAs(page, "admin", "/sales");
+  const requests = [];
+  page.on("request", (r) => requests.push(r.url()));
+  await openAs(page, "cashier", "/sales");
   await addToCart(page, product);
-  await pay(page, "Bakong QR");
-  await expect(dialog(page).getByRole("button", { name: "Confirm test payment" })).toBeVisible();
-  await expect(dialog(page).getByText("Test mode: this code cannot receive money.")).toBeVisible();
-  expect((await lastOrder(product))[0]).toMatchObject({ status: "pending", payment_status: "unpaid" });
-  await dialog(page).getByRole("button", { name: "Confirm test payment" }).click();
-  await expect(dialog(page).getByText("TEST PAYMENT – NO MONEY RECEIVED")).toBeVisible();
-  expect((await lastOrder(product))[0]).toMatchObject({ status: "completed", payment_status: "paid" });
+  await page.getByRole("button", { name: /^Charge/ }).first().click();
+  await expect(dialog(page).getByRole("radio")).toHaveText(["Cash", "Card", "Bank transfer"]);
+  await expect(dialog(page).getByRole("radio", { name: "Cash" })).toBeChecked();
+  await expect(page.getByText(/bakong|khqr/i)).toHaveCount(0);
+  expect(requests.filter((url) => /bakong|khqr|pos\/config|payments\/\d+\/check/i.test(url))).toEqual([]);
+
+  const me = await api("cashier").get("/auth/me");
+  for (const payment_method of ["qr", "bakong", "khqr"]) {
+    const refused = await api("cashier").call("POST", "/pos/checkout", { items: [{ product_id: product.id, qty: 1 }], branch_id: me.branch_id, payment_method, currency: "USD" });
+    expect(refused.status).toBe(422);
+    expect(refused.errors.payment_method).toBeTruthy();
+  }
+  expect(await lastOrder(product)).toHaveLength(0);
+  expect(await stockOf(product.id)).toBe(20);
 });
 
 test("a scanner: early, fast and unknown codes", async ({ page }) => {

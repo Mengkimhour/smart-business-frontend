@@ -7,13 +7,16 @@ import { cleanQty, refundPreview } from "../../services/saleTotals.js";
 import { useAsync } from "../../hooks/index.js";
 import { Alert, Button, Checkbox, ErrorState, Field, Input, Modal, Select, Skeleton, useToast } from "../ui/index.js";
 
+/** The first choice in the form. An old QR sale was paid to the bank account, so the money goes back from there. */
+const NEW_METHOD = { cash: "cash", card: "card", bank_transfer: "bank_transfer", qr: "bank_transfer" };
+
 export function RefundDialog({ order, onClose, onSaved }) {
   const { t } = useI18n();
   const fmt = useFormat();
   const toast = useToast();
   const { data: options, loading, error: loadError, reload } = useAsync(() => api.refundOptions(order.id), [order.id]);
   const [chosen, setChosen] = useState({});
-  const [method, setMethod] = useState(order.payment_method || "cash");
+  const [method, setMethod] = useState(NEW_METHOD[order.payment_method] || "cash");
   const [reason, setReason] = useState("");
   const [reference, setReference] = useState("");
   const [error, setError] = useState(null);
@@ -127,7 +130,6 @@ export function RefundDialog({ order, onClose, onSaved }) {
                   { value: "cash", label: t("common.cash") },
                   { value: "card", label: t("common.card") },
                   { value: "bank_transfer", label: t("common.bankTransfer") },
-                  { value: "qr", label: t("common.qr") },
                 ]}
               />
             </Field>

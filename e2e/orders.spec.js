@@ -78,19 +78,3 @@ test("a cashier cannot refund, and a completed sale cannot be deleted", async ({
   expect((await api("cashier").call("GET", `/orders/${sale.id}/refund-options`)).status).toBe(403);
   expect((await api("admin").call("DELETE", `/orders/${sale.id}`)).status).toBe(422);
 });
-
-test("an unpaid QR order can be cancelled, but never marked as paid by hand", async ({ page }) => {
-  const config = await api("cashier").get("/pos/config");
-  test.skip(!config.qr.enabled, "QR is not available on this API");
-  const product = await newProduct();
-  const sale = await newSale(product, 1, { payment_method: "qr", received: undefined });
-  expect((await api("admin").call("POST", `/orders/${sale.id}/mark-paid`, { method: "cash" })).status).toBe(422);
-  await openAs(page, "admin", "/orders");
-  await search(page, sale.number);
-  await row(page, sale.number).getByRole("button", { name: "More" }).click();
-  await expect(page.getByRole("menuitem", { name: "Mark as paid" })).toHaveCount(0);
-  await page.getByRole("menuitem", { name: "Cancel order" }).click();
-  await dialog(page).getByRole("button", { name: "Cancel order" }).click();
-  await expect(row(page, sale.number).getByText("Cancelled")).toBeVisible();
-  expect(await stockOf(product.id)).toBe(20);
-});

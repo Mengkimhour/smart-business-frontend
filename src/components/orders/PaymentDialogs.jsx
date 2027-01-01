@@ -52,7 +52,7 @@ export function MarkPaidDialog({ order, amount, onClose, onSaved }) {
   );
 }
 
-/** A manager decides about a QR payment that the bank answer could not decide. */
+/** A manager decides about an old QR payment that never got a final result. */
 export function PaymentReviewDialog({ order, onClose, onSaved }) {
   const { t } = useI18n();
   const toast = useToast();
@@ -105,7 +105,7 @@ export function PaymentReviewDialog({ order, onClose, onSaved }) {
   );
 }
 
-/** The bank reference proves that the money of a card, bank or QR refund was sent. */
+/** The bank reference proves that the money of a card or bank refund was sent. */
 export function ConfirmRefundDialog({ refund, amount, onClose, onSaved }) {
   const { t } = useI18n();
   const toast = useToast();

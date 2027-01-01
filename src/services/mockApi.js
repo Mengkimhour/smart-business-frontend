@@ -628,10 +628,6 @@ export const mockApi = {
   },
 
   /* ---- POS ---- */
-  async posConfig() {
-    return { qr: { enabled: false, mode: null, reason: "not_available" } };
-  },
-
   async checkout({ items, customer_id, discount_percent = 0, payment_method = "cash", received, currency, branch_id, mode, idempotency_key, expected_total }) {
     requireAuth();
     const db = loadDb();
@@ -639,7 +635,7 @@ export const mockApi = {
     const saved = idempotency_key && db.orders.find((o) => o.idempotency_key === idempotency_key);
     if (saved) return clone(enrich("orders", saved, db));
     if (!items?.length) throw new ApiError(422, "Cart is empty");
-    if (payment_method === "qr") throw new ApiError(422, "QR payment is not available in demo mode.");
+    if (!["cash", "card", "bank_transfer"].includes(payment_method)) throw new ApiError(422, "This payment method is not available. Choose cash, card or bank transfer.");
     const lines = items.map((it) => {
       const p = db.products.find((x) => x.id === it.product_id);
       if (!p) throw new ApiError(404, "Product not found");

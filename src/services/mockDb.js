@@ -234,7 +234,7 @@ function generate() {
 
   /* ---------- Transactions ---------- */
   const orders = [];
-  const paymentMethods = ["cash", "cash", "cash", "cash", "qr", "qr", "qr", "card", "card", "bank_transfer"];
+  const paymentMethods = ["cash", "cash", "cash", "cash", "card", "card", "card", "card", "bank_transfer", "bank_transfer"];
   const salesUsers = users.filter((u) => [2, 3, 5, 7].includes(u.id));
   let orderSeq = 1;
   for (let day = 60; day >= 0; day--) {

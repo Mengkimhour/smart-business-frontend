@@ -22,7 +22,6 @@ export const PERMISSION_GROUPS = [
   { key: "branches", abilities: ["view", "create", "update", "delete"] },
   { key: "reports", abilities: ["view", "export"] },
   { key: "settings", abilities: ["view", "update", "financial"] },
-  { key: "bakong", abilities: ["update"] },
   { key: "payments", abilities: ["view", "approve", "reject"] },
   { key: "invitations", abilities: ["view", "create", "delete"] },
 ];

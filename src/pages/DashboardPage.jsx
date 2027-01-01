@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from "recharts";
-import { Plus, ArrowRight, PackageCheck, Banknote, CreditCard, QrCode, Landmark, Settings2, LayoutDashboard, RefreshCw } from "lucide-react";
+import { Plus, ArrowRight, PackageCheck, Banknote, CreditCard, History, Landmark, Settings2, LayoutDashboard, RefreshCw } from "lucide-react";
 import { useI18n } from "../i18n/index.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { useFormat } from "../context/CurrencyContext.jsx";
@@ -50,7 +50,7 @@ export default function DashboardPage() {
   const PAYMENT = {
     cash: { label: t("common.cash"), icon: Banknote },
     card: { label: t("common.card"), icon: CreditCard },
-    qr: { label: t("common.qr"), icon: QrCode },
+    qr: { label: t("common.oldQr"), icon: History },
     bank_transfer: { label: t("common.bankTransfer"), icon: Landmark },
   };
   const categoryTotal = data?.byCategory.reduce((s, c) => s + Number(c.value), 0) || 0;

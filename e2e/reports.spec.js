@@ -134,13 +134,13 @@ test("settings: a wrong exchange rate is refused, a cashier cannot change money 
   expect((await api("cashier").call("PUT", "/settings", { tax_rate: 0 })).status).toBe(403);
 });
 
-test("settings: the Bakong merchant details can be saved", async ({ page }) => {
+test("settings: no QR payment form, and the business details can still be saved", async ({ page }) => {
   await openAs(page, "owner", "/settings");
   await page.getByRole("button", { name: "General", exact: true }).click();
-  const account = `shop${Date.now().toString(36)}@bank`;
-  await page.getByLabel("Bakong account ID").fill(account);
-  await page.getByLabel("Merchant name").fill("Angkor Mart");
-  await page.getByLabel("Merchant city").fill("Phnom Penh");
-  await page.getByRole("button", { name: "Save changes" }).last().click();
-  await expect.poll(async () => (await api("owner").get("/settings")).bakong_account_id).toBe(account);
+  await expect(page.getByLabel(/Business phone/i)).toBeVisible();
+  await expect(page.getByText(/bakong|khqr/i)).toHaveCount(0);
+  const phone = `012 ${Date.now().toString().slice(-6)}`;
+  await page.getByLabel(/Business phone/i).fill(phone);
+  await page.getByRole("button", { name: "Save changes" }).first().click();
+  await expect.poll(async () => (await api("owner").get("/settings")).business_phone).toBe(phone);
 });

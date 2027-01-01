@@ -3,16 +3,15 @@ import { useI18n } from "../../i18n/index.jsx";
 import { useSettings } from "../../context/SettingsContext.jsx";
 import { useFormat } from "../../context/CurrencyContext.jsx";
 import { formatAmount, formatRate } from "../../services/currency.js";
-import { Badge } from "../ui/index.js";
 
-const METHOD = { cash: "common.cash", card: "common.card", bank_transfer: "common.bankTransfer", qr: "common.qr" };
+const METHOD = { cash: "common.cash", card: "common.card", bank_transfer: "common.bankTransfer", qr: "common.oldQr" };
 
 /**
  * Receipt of a saved sale. Prices are saved in USD and shown in the currency of the
  * sale with the rate of that day. "received" and "change" are already in the payment
  * currency and must never be converted again.
  */
-export function Receipt({ sale, isTest = false }) {
+export function Receipt({ sale }) {
   const { t } = useI18n();
   const fmt = useFormat();
   const { settings } = useSettings();
@@ -26,11 +25,6 @@ export function Receipt({ sale, isTest = false }) {
       <div className="text-center">
         <CheckCircle2 className="mx-auto h-10 w-10 text-success no-print" aria-hidden="true" />
         <h2 className="mt-2 text-lg font-semibold text-fg">{t("pos.saleCompleted")}</h2>
-        {isTest && (
-          <Badge variant="warning" className="mt-2">
-            {t("pos.qr.testPaid")}
-          </Badge>
-        )}
         <p className="text-fg-muted">
           {sale.number} · {fmt.dateTime(sale.created_at)}
         </p>

@@ -7,10 +7,8 @@ import en from "../../src/i18n/en.js";
 
 const tea = { id: 1, name: "Green Tea", sku: "TEA-1", barcode: "111", selling_price: 10, wholesale_price: 8, stock: 5, reorder_level: 1, unit: "pcs", status: "active" };
 const sale = { id: 9, number: "INV-9", status: "completed", payment_status: "paid", payment_method: "cash", items: [], subtotal: 10, discount: 0, tax: 1, total: 11, total_in_currency: 11, received: 20, change: 9, currency: "USD", exchange_rate: 4000, created_at: "2027-01-01T03:00:00Z" };
-let config;
 
 beforeEach(async () => {
-  config = { qr: { enabled: false, mode: null, reason: "not_configured" } };
   tokenStore.set("token");
   window.location.hash = "#/sales";
   vi.spyOn(api, "me").mockResolvedValue({ id: 5, name: "Dara Sok", branch_id: 2, role: { name: "Cashier", slug: "sales" }, permissions: ["sales.create", "sales.view"] });
@@ -19,7 +17,6 @@ beforeEach(async () => {
   vi.spyOn(api, "getPreferences").mockResolvedValue({});
   vi.spyOn(api, "notifications").mockResolvedValue([]);
   vi.spyOn(api, "branchOptions").mockResolvedValue([{ id: 2, name: "Main" }]);
-  vi.spyOn(api, "posConfig").mockImplementation(async () => config);
   vi.spyOn(api, "get").mockResolvedValue(tea);
   vi.spyOn(api, "list").mockImplementation(async (resource) => (resource === "products" ? { data: [tea], total: 1 } : { data: [], total: 0 }));
 });
@@ -75,26 +72,24 @@ describe("checkout", () => {
   });
 });
 
-describe("QR payment", () => {
-  it("cannot be chosen when it is not set up", async () => {
+describe("payment methods", () => {
+  it("offers cash, card and bank transfer, and starts with cash", async () => {
     const { dialog } = await openPayment();
-    expect(within(dialog).getByText(en.pos.qr.reason.not_configured)).toBeTruthy();
+    const methods = within(dialog).getAllByRole("radio");
+    expect(methods.map((m) => m.textContent)).toEqual([en.common.cash, en.common.card, en.common.bankTransfer]);
+    expect(methods.map((m) => m.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
+    expect(dialog.textContent).not.toMatch(/bakong|khqr|qr/i);
   });
 
-  it("is paid only after the server says so", async () => {
-    config = { qr: { enabled: true, mode: "sit", reason: null } };
-    const pending = { ...sale, number: "INV-10", status: "pending", payment_status: "unpaid", payment_method: "qr", payment_id: 3, qr_data: "000201", qr_reference: "REF" };
-    vi.spyOn(api, "checkout").mockResolvedValue(pending);
-    const check = vi.spyOn(api, "checkPayment").mockResolvedValueOnce({ payment: { status: "pending" }, sale: pending }).mockResolvedValue({ payment: { status: "paid" }, sale: { ...pending, status: "completed", payment_status: "paid" } });
-    const { dialog } = await openPayment();
-    await userEvent.click(within(dialog).getByRole("radio", { name: en.common.qr }));
-    await userEvent.click(within(dialog).getAllByRole("button").at(-1));
-    expect(await screen.findByText(en.pos.qr.waiting)).toBeTruthy();
-    expect(screen.queryByText(en.pos.qr.mockConfirm)).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: en.payments.checkNow }));
-    expect(await screen.findByText(en.pos.qr.waiting)).toBeTruthy();
-    await userEvent.click(screen.getByRole("button", { name: en.payments.checkNow }));
-    await waitFor(() => expect(screen.queryByText(en.pos.qr.waiting)).toBeNull());
-    expect(check).toHaveBeenCalledTimes(2);
+  it.each([["card", en.common.card], ["bank_transfer", en.common.bankTransfer]])("sends %s without a received amount", async (method, label) => {
+    const checkout = vi.spyOn(api, "checkout").mockResolvedValue({ ...sale, payment_method: method });
+    const { dialog, pay } = await openPayment();
+    await userEvent.click(within(dialog).getByRole("radio", { name: label }));
+    expect(within(dialog).queryByRole("spinbutton")).toBeNull();
+    await userEvent.click(pay);
+    await waitFor(() => expect(checkout).toHaveBeenCalledOnce());
+    expect(checkout.mock.calls[0][0].payment_method).toBe(method);
+    expect(checkout.mock.calls[0][0]).not.toHaveProperty("received");
+    expect((await screen.findAllByText(/INV-9/)).length).toBeGreaterThan(0);
   });
 });
