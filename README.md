@@ -43,7 +43,7 @@ They click through the real page with the real API and a real PostgreSQL. They c
    docker compose exec postgres sh -c 'createdb -U "$POSTGRES_USER" sbs_e2e'
    docker compose run --rm -p 8010:8010 \
      -e DB_DATABASE=sbs_e2e -e APP_URL=http://127.0.0.1:8010 -e FRONTEND_URL=http://127.0.0.1:4173 \
-     -e MAIL_MAILER=log -e API_REQUESTS_PER_MINUTE=3000 -e SIGN_IN_REQUESTS_PER_MINUTE=300 -e PHP_CLI_SERVER_WORKERS=8 \
+     -e MAIL_MAILER=log -e API_REQUESTS_PER_MINUTE=3000 -e API_REQUESTS_PER_MINUTE_PER_ADDRESS=20000 -e SIGN_IN_REQUESTS_PER_MINUTE=300 -e PHP_CLI_SERVER_WORKERS=8 \
      laravel.test sh -c "php artisan storage:link --force; php artisan migrate --seed --force; php artisan queue:work database --queue=emails,default --sleep=1 & php artisan serve --host=0.0.0.0 --port=8010 --no-reload"
    ```
 
@@ -64,7 +64,11 @@ GitHub runs all of this on every push (`.github/workflows/tests.yml`). If the AP
 VITE_API_URL=https://api.example.com/api/v1 npm run build
 ```
 
-Copy `dist/` to any web server. The page is one HTML file and uses addresses like `/#/orders`, so the server needs no special rules. Send `index.html` with `Cache-Control: no-cache`, so that everybody gets the new version. Update the page and the API together. To go back, copy the old `dist/`.
+The production setup of the API project builds this page into its nginx image and serves it together with the API, with HTTPS and security headers. Follow `docs/DEPLOYMENT.md` there.
+
+With another web server: copy everything in `dist/`. Send `index.html` with `Cache-Control: no-cache`, so that everybody gets the new version. The names of the files in `dist/assets` change with their content, so they may be cached for a year. The addresses look like `/#/orders`, so the server needs no special rules. Update the page and the API together. To go back, copy the old `dist/`.
+
+`SINGLE_FILE=1 npm run build` puts the whole page into one HTML file, for example for a demo without a server. Do not use it in production: it does not work with the security headers.
 
 ## Where things are
 
