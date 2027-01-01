@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { ArrowRight, ShoppingCart, Boxes, BarChart3, Users, ShieldCheck, Sparkles, Globe2, Moon } from "lucide-react";
+import { ArrowRight, ShoppingCart, Boxes, BarChart3, Users, ShieldCheck, Sparkles, Coins, Globe2, Moon } from "lucide-react";
 import { useI18n } from "../../i18n/index.jsx";
 import { useSettings } from "../../context/SettingsContext.jsx";
 import { Button, Card } from "../../components/ui/index.js";
@@ -13,7 +13,7 @@ const FEATURES = [
   { icon: BarChart3, key: "reports" },
   { icon: Users, key: "customers" },
   { icon: ShieldCheck, key: "rbac" },
-  { icon: Sparkles, key: "ai" },
+  { icon: Coins, key: "currency" },
 ];
 
 /** Public marketing/landing page shown to signed-out visitors. */
@@ -52,7 +52,7 @@ export default function LandingPage() {
               <Button as={Link} to="/login" size="lg" rightIcon={ArrowRight}>
                 {t("landing.cta")}
               </Button>
-              <Button as="a" href="#features" variant="outline" size="lg">
+              <Button variant="outline" size="lg" onClick={() => document.getElementById("features")?.scrollIntoView({ behavior: "smooth" })}>
                 {t("landing.learnMore")}
               </Button>
             </div>

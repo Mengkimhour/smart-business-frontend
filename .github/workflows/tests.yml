@@ -1,0 +1,105 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - run: npm audit --omit=dev --audit-level=high
+
+  # The real page with the real Laravel API and a real PostgreSQL
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: sail
+          POSTGRES_PASSWORD: test-only
+          POSTGRES_DB: sbs_e2e
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U sail -d sbs_e2e"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      APP_ENV: local
+      APP_URL: http://127.0.0.1:8000
+      FRONTEND_URL: http://127.0.0.1:4173
+      DB_CONNECTION: pgsql
+      DB_HOST: 127.0.0.1
+      DB_DATABASE: sbs_e2e
+      DB_USERNAME: sail
+      DB_PASSWORD: test-only
+      CACHE_DRIVER: database
+      MAIL_MAILER: log
+      BAKONG_DRIVER: mock
+      API_REQUESTS_PER_MINUTE: 3000
+      SIGN_IN_REQUESTS_PER_MINUTE: 300
+      PHP_CLI_SERVER_WORKERS: 8
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: frontend }
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/smart-business-backend-api
+          # Needed only when the backend repository is private: a token that may read it
+          token: ${{ secrets.BACKEND_REPO_TOKEN || github.token }}
+          path: backend
+      - uses: shivammathur/setup-php@v2
+        with: { php-version: '8.4', extensions: 'pdo_pgsql, mbstring, intl, gd, bcmath', coverage: none }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: frontend/package-lock.json }
+
+      - name: Passwords that exist only in this run
+        run: |
+          secret="$(openssl rand -hex 16)"
+          echo "::add-mask::$secret"
+          {
+            echo "APP_KEY=base64:$(openssl rand -base64 32)"
+            echo "DEMO_USER_PASSWORD=$secret"
+            echo "E2E_PASSWORD=$secret"
+            echo "E2E_OTHER_EMAIL=other-owner@example.test"
+            echo "E2E_MAIL_LOG=$GITHUB_WORKSPACE/backend/storage/logs/laravel.log"
+          } >> "$GITHUB_ENV"
+
+      - name: Start the API
+        working-directory: backend
+        run: |
+          composer install --no-interaction --prefer-dist --no-progress
+          php artisan migrate --seed --force
+          php artisan storage:link
+          printf '%s\n%s\n' "$E2E_PASSWORD" "$E2E_PASSWORD" | php artisan sbs:create-owner --business="Second Shop" --name="Other Owner" --email="$E2E_OTHER_EMAIL"
+          nohup php artisan serve --host=127.0.0.1 --port=8000 --no-reload > /tmp/api.log 2>&1 &
+          timeout 30 sh -c 'until curl -fsS http://127.0.0.1:8000/api/v1/settings/public; do sleep 1; done'
+
+      - name: Browser tests
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm run test:e2e
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-test-report
+          path: |
+            frontend/playwright-report
+            frontend/test-results
+            !frontend/test-results/.tokens.json
+            /tmp/api.log

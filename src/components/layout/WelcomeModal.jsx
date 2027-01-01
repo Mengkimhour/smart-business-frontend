@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useNavigate } from "react-router-dom";
 import { ArrowRight, Calendar, Clock, MapPin } from "lucide-react";
 import { cn } from "../../utils/cn.js";
 import { useI18n } from "../../i18n/index.jsx";
@@ -23,7 +22,6 @@ export function WelcomeModal() {
   const { user } = useAuth();
   const { settings } = useSettings();
   const fmt = useFormat();
-  const navigate = useNavigate();
   const [open, setOpen] = useState(() => !!user && window.sessionStorage.getItem(WELCOME_FLAG) === "1");
   const [leaving, setLeaving] = useState(false);
   const timer = useRef(0);
@@ -35,7 +33,6 @@ export function WelcomeModal() {
     clearTimeout(timer.current);
     setTimeout(() => {
       setOpen(false);
-      navigate("/", { replace: true });
     }, 180);
   };
 

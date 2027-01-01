@@ -2,8 +2,9 @@
  * Centralized HTTP client for the Laravel REST API (/api/v1).
  * - Bearer token (Sanctum personal access tokens)
  * - Standard envelope: { success, message, data, errors?, meta? }
- * - Maps 401/403/404/422/5xx to ApiError; never exposes raw server errors to the UI
- * - De-duplicates identical in-flight GET requests
+ * - Maps every failed request to ApiError (status 0 = no answer from the server)
+ * - De-duplicates identical in-flight GET requests; a write starts a new round, so a
+ *   list that is loaded after a save never re-uses an answer from before the save
  */
 import { ApiError, tokenStore, API_URL, UNAUTHORIZED_EVENT } from "./apiCore.js";
 
@@ -26,13 +27,14 @@ export async function request(method, path, { body, params, headers, raw = false
   const url = buildUrl(path, params);
   const key = method === "GET" ? url : null;
   if (key && inflight.has(key)) return inflight.get(key);
+  if (!key) inflight.clear();
 
   const exec = (async () => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeout);
     let res;
+    const token = tokenStore.get();
     try {
-      const token = tokenStore.get();
       const isForm = typeof FormData !== "undefined" && body instanceof FormData;
       res = await fetch(url, {
         method,
@@ -51,13 +53,15 @@ export async function request(method, path, { body, params, headers, raw = false
     }
     clearTimeout(timer);
 
-    if (res.status === 401) {
+    // Only a refused token ends the session (not a wrong password on the sign-in form,
+    // and not a late answer that belongs to an older session).
+    if (res.status === 401 && token && tokenStore.get() === token) {
       tokenStore.clear();
       window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT));
     }
     if (res.status === 204) return null;
     const json = await res.json().catch(() => null);
-    if (!res.ok) throw new ApiError(res.status, json?.message || res.statusText, json?.errors || null);
+    if (!res.ok) throw new ApiError(res.status, json?.message || res.statusText, json?.errors || null, json?.error);
     if (raw) return json;
     // Envelope: return data + meta when paginated, otherwise data
     if (json && typeof json === "object" && "success" in json) return json.meta ? { data: json.data, meta: json.meta } : json.data;
@@ -66,7 +70,10 @@ export async function request(method, path, { body, params, headers, raw = false
 
   if (key) {
     inflight.set(key, exec);
-    exec.finally(() => inflight.delete(key));
+    const done = () => {
+      if (inflight.get(key) === exec) inflight.delete(key);
+    };
+    exec.then(done, done);
   }
   return exec;
 }

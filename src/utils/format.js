@@ -4,21 +4,6 @@ export function localeFor(lang) {
   return LOCALES[lang] || LOCALES.en;
 }
 
-export function formatCurrency(value, { lang = "en", currency = "USD", compact = false } = {}) {
-  const n = Number(value) || 0;
-  try {
-    return new Intl.NumberFormat(localeFor(lang), {
-      style: "currency",
-      currency,
-      notation: compact ? "compact" : "standard",
-      maximumFractionDigits: compact ? 1 : 2,
-      minimumFractionDigits: compact ? 0 : 2,
-    }).format(n);
-  } catch {
-    return `$${n.toFixed(2)}`;
-  }
-}
-
 export function formatNumber(value, { lang = "en", compact = false, digits } = {}) {
   const n = Number(value) || 0;
   return new Intl.NumberFormat(localeFor(lang), {
@@ -27,9 +12,10 @@ export function formatNumber(value, { lang = "en", compact = false, digits } = {
   }).format(n);
 }
 
-export function formatPercent(value, { lang = "en", digits = 1 } = {}) {
+/** Without a sign by default: an arrow shows the direction. Pass { signed: true } when there is no arrow. */
+export function formatPercent(value, { lang = "en", digits = 1, signed = false } = {}) {
   const n = Number(value) || 0;
-  return `${new Intl.NumberFormat(localeFor(lang), { maximumFractionDigits: digits }).format(Math.abs(n))}%`;
+  return `${signed && n < 0 ? "-" : ""}${new Intl.NumberFormat(localeFor(lang), { maximumFractionDigits: digits }).format(Math.abs(n))}%`;
 }
 
 export function formatDate(value, { lang = "en", withTime = false } = {}) {
@@ -68,20 +54,32 @@ export function initials(name = "") {
 }
 
 export function toInputDate(value) {
+  // A calendar date has no time: do not move it to another day
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(value ?? ""))) return value;
   const d = value ? new Date(value) : new Date();
   const pad = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+/**
+ * One CSV cell. Text that starts like a formula gets a ' in front, so Excel shows it
+ * as text and never runs it. Numbers stay numbers, also negative ones.
+ */
+export function csvCell(value) {
+  let s = value == null ? "" : String(value);
+  if (typeof value !== "number" && /^\s*[=+\-@\t\r]/.test(s) && !/^[+-]?\d+(\.\d+)?$/.test(s)) s = `'${s}`;
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+export function toCsv(rows, { header = true } = {}) {
+  const headers = Object.keys(rows[0]);
+  return [...(header ? [headers.map(csvCell).join(",")] : []), ...rows.map((r) => headers.map((h) => csvCell(r[h])).join(","))].join("\r\n");
+}
+
 export function downloadCsv(filename, rows) {
   if (!rows?.length) return;
-  const headers = Object.keys(rows[0]);
-  const escape = (v) => {
-    const s = v == null ? "" : String(v);
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  const csv = [headers.join(","), ...rows.map((r) => headers.map((h) => escape(r[h])).join(","))].join("\n");
-  const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
+  // The mark at the start tells Excel that the text is UTF-8 (Khmer names)
+  const blob = new Blob(["\uFEFF" + toCsv(rows)], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

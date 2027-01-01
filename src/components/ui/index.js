@@ -12,3 +12,5 @@ export { Avatar } from "./Avatar.jsx";
 export { ToastProvider, useToast } from "./Toast.jsx";
 export { DateRangePicker, RANGE_PRESETS, rangeLabel } from "./DateRangePicker.jsx";
 export { Segmented } from "./Segmented.jsx";
+export { SearchSelect } from "./SearchSelect.jsx";
+export { FormDialog, useSubmit } from "./FormDialog.jsx";

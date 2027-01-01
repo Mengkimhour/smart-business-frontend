@@ -6,6 +6,7 @@ import { useFormat } from "../context/CurrencyContext.jsx";
 import { api } from "../services/api.js";
 import { useAsync } from "../hooks/index.js";
 import { toInputDate } from "../utils/format.js";
+import { CURRENCIES, formatAmount } from "../services/currency.js";
 import { ResourcePage } from "../components/data-display/ResourcePage.jsx";
 import { StatCard } from "../components/data-display/StatCard.jsx";
 import { StatusBadge } from "../components/data-display/StatusBadge.jsx";
@@ -17,9 +18,11 @@ export const EXPENSE_CATEGORIES = ["rent", "utilities", "salaries", "marketing",
 export default function ExpensesPage() {
   const { t } = useI18n();
   const fmt = useFormat();
-  const { user } = useAuth();
+  const { can, user } = useAuth();
+  const canApprove = can("expenses.approve");
+  const display = fmt.money.display;
   const [tick, setTick] = useState(0);
-  const stats = useAsync(() => api.reports({ range: "thisMonth" }).then((r) => r.expenses), [tick]);
+  const stats = useAsync(() => api.expensesSummary({ range: "thisMonth" }), [tick]);
   const s = stats.data;
 
   const config = useMemo(
@@ -32,6 +35,9 @@ export default function ExpensesPage() {
       emptyTitleKey: "expenses.empty",
       emptyHintKey: "expenses.emptyHint",
       icon: Receipt,
+      lookups: ["branches"],
+      // An approved or rejected expense can be changed only by a user who may approve
+      canEditRow: (r) => canApprove || r.status === "pending",
       columns: [
         { key: "id", labelKey: "common.id", sortable: true, render: (r) => <span className="font-mono text-xs text-fg-secondary">{r.id}</span> },
         {
@@ -48,8 +54,14 @@ export default function ExpensesPage() {
         },
         { key: "category", labelKey: "common.category", sortable: true, align: "center", render: (r) => <Badge variant="neutral">{t(`expenses.cat.${r.category}`)}</Badge> },
         { key: "note", labelKey: "common.note", hideOnMobile: true, render: (r) => <span className="line-clamp-1 max-w-[260px] text-fg-secondary">{r.note || "—"}</span> },
-        { key: "amount", labelKey: "common.amount", sortable: true, align: "right", render: (r, { fmt: f }) => <span className="font-semibold tabular">{f.currency(r.amount, { rate: r.exchange_rate })}</span> },
+        { key: "amount", labelKey: "common.amount", sortable: true, align: "right", render: (r, { fmt: f }) => (
+            <div className="tabular">
+              <p className="font-semibold">{f.currency(r.amount, { rate: r.exchange_rate })}</p>
+              {r.currency && r.currency !== f.money.display && <p className="text-xs text-fg-muted">{formatAmount(r.amount_in_currency, r.currency)}</p>}
+            </div>
+          ) },
         { key: "payment_method", labelKey: "common.paymentMethod", hideOnMobile: true, render: (r) => t(PAYMENT_LABEL[r.payment_method] || "common.cash") },
+        { key: "branch_name", labelKey: "common.branch", hideOnMobile: true },
         { key: "user_name", labelKey: "expenses.paidBy", hideOnMobile: true },
         { key: "status", labelKey: "common.status", sortable: true, align: "center", render: (r) => <StatusBadge status={r.status} /> },
       ],
@@ -68,18 +80,17 @@ export default function ExpensesPage() {
         { key: "to", labelKey: "common.to", type: "date" },
       ],
       form: {
-        defaults: { status: "approved", payment_method: "cash", date: toInputDate(new Date()), category: "" },
-        toPayload: (payload, mode, row, { money }) => ({
-          ...payload,
-          date: new Date(payload.date).toISOString(),
-          ...(mode === "create" ? { reference: `EXP-${String(Date.now()).slice(-6)}`, user_id: user?.id, currency: money.display, exchange_rate: money.rate } : {}),
-        }),
+        // The amount is typed in the chosen currency. The server changes it to USD.
+        defaults: { payment_method: "cash", date: toInputDate(), category: "", currency: display, branch_id: user?.branch_id ?? "", ...(canApprove ? { status: "approved" } : {}) },
+        toPayload: ({ amount_in_currency: amount, ...payload }) => ({ ...payload, amount }),
         sections: [
           {
             fields: [
               { name: "category", labelKey: "expenses.categoryLabel", type: "select", required: true, options: EXPENSE_CATEGORIES.map((c) => ({ value: c, labelKey: `expenses.cat.${c}` })) },
-              { name: "amount", labelKey: "common.amount", type: "money", required: true, min: 0.01 },
               { name: "date", labelKey: "common.date", type: "date", required: true },
+              { name: "amount_in_currency", labelKey: "common.amount", type: "number", required: true, min: 0.01 },
+              { name: "currency", labelKey: "orders.currency", type: "select", required: true, options: Object.values(CURRENCIES).map((c) => ({ value: c.code, label: `${c.code} (${c.symbol})` })) },
+              { name: "branch_id", labelKey: "common.branch", type: "select", optionsFrom: "branches" },
               {
                 name: "payment_method",
                 labelKey: "common.paymentMethod",
@@ -91,32 +102,22 @@ export default function ExpensesPage() {
                   { value: "card", labelKey: "common.card" },
                 ],
               },
-              {
-                name: "status",
-                labelKey: "common.status",
-                type: "select",
-                required: true,
-                options: [
-                  { value: "approved", labelKey: "status.approved" },
-                  { value: "pending", labelKey: "status.pending" },
-                  { value: "rejected", labelKey: "status.rejected" },
-                ],
-              },
+              ...(canApprove ? [{ name: "status", labelKey: "common.status", type: "select", required: true, options: ["approved", "pending", "rejected"].map((v) => ({ value: v, labelKey: `status.${v}` })) }] : []),
               { name: "note", labelKey: "common.note", type: "textarea", col: 2 },
             ],
           },
         ],
       },
     }),
-    [t, user?.id]
+    [t, canApprove, display, user?.branch_id]
   );
 
   return (
     <ResourcePage config={config} onDataChange={() => setTick((x) => x + 1)}>
       <div className="stagger mb-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <StatCard loading={stats.loading} label={`${t("expenses.total")} · ${t("expenses.thisMonth")}`} value={fmt.currency(s?.total)} icon={Wallet} tone="danger" />
-        <StatCard loading={stats.loading} label={`${t("common.items")} · ${t("expenses.thisMonth")}`} value={fmt.number(s?.count)} icon={Clock} tone="neutral" />
-        <StatCard loading={stats.loading} label={t("reports.expensesByCategory")} value={s?.byCategory?.[0] ? t(`expenses.cat.${s.byCategory[0].name}`) : "—"} icon={PieChart} tone="info" hint={s?.byCategory?.[0] ? fmt.currency(s.byCategory[0].value) : undefined} />
+        <StatCard loading={stats.loading && !s} label={`${t("expenses.total")} · ${t("expenses.thisMonth")}`} value={fmt.currency(s?.total)} icon={Wallet} tone="danger" />
+        <StatCard loading={stats.loading && !s} label={`${t("common.items")} · ${t("expenses.thisMonth")}`} value={fmt.number(s?.count)} icon={Clock} tone="neutral" hint={s?.pending ? `${t("status.pending")}: ${fmt.currency(s.pending)}` : undefined} />
+        <StatCard loading={stats.loading && !s} label={t("reports.expensesByCategory")} value={s?.byCategory?.[0] ? t(`expenses.cat.${s.byCategory[0].name}`) : "—"} icon={PieChart} tone="info" hint={s?.byCategory?.[0] ? fmt.currency(s.byCategory[0].value) : undefined} />
       </div>
     </ResourcePage>
   );

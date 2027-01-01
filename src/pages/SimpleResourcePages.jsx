@@ -86,7 +86,7 @@ export const brandsConfig = {
       key: "website",
       labelKey: "common.website",
       render: (r) =>
-        r.website ? (
+        /^https?:\/\//.test(r.website || "") ? (
           <a href={r.website} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-accent hover:underline" onClick={(e) => e.stopPropagation()}>
             <span className="max-w-[180px] truncate">{r.website.replace(/^https?:\/\//, "")}</span>
             <ExternalLink className="h-3 w-3" aria-hidden="true" />
@@ -215,6 +215,17 @@ export const customersConfig = {
     },
     statusFilter,
   ],
+  exportRow: (r, { t }) => ({
+    [t("common.name")]: r.name,
+    [t("common.type")]: t(`common.${r.type}`),
+    [t("common.phone")]: r.phone,
+    [t("common.email")]: r.email,
+    [t("common.address")]: r.address,
+    [t("customers.ordersCount")]: Number(r.orders_count),
+    [`${t("customers.totalSpent")} (USD)`]: Number(r.total_spent),
+    [t("customers.lastOrder")]: r.last_order_at,
+    [t("common.status")]: t(`status.${r.status}`),
+  }),
   form: {
     defaults: { status: "active", type: "retail" },
     sections: [

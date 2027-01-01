@@ -3,7 +3,7 @@ import { ShieldCheck, Plus, Pencil, Trash2, Search, Users, Lock, Save } from "lu
 import { cn } from "../utils/cn.js";
 import { useI18n } from "../i18n/index.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
-import { api, errorKey } from "../services/api.js";
+import { api, errorMessage } from "../services/api.js";
 import { PERMISSION_GROUPS, ALL_PERMISSIONS } from "../config/permissions.js";
 import { PageHeader } from "../components/layout/PageHeader.jsx";
 import { ResourceFormModal } from "../components/data-display/ResourcePage.jsx";
@@ -15,7 +15,6 @@ const roleFormConfig = {
   form: {
     size: "md",
     defaults: {},
-    toPayload: (p, mode) => (mode === "create" ? { ...p, permission_ids: [1], system: false } : p),
     sections: [
       {
         fields: [
@@ -42,25 +41,15 @@ export default function RolesPage() {
   const [modal, setModal] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [permNameToId, setPermNameToId] = useState({});
-
-  const loadPermissions = useCallback(async () => {
-    try {
-      const data = await api.list("permissions", { perPage: 500 });
-      const list = Array.isArray(data) ? data : data.data || [];
-      const map = {};
-      list.forEach((p) => { map[p.name] = p.id; });
-      setPermNameToId(map);
-    } catch {
-      // permissions endpoint may not exist yet; fall back to role-based mapping
-    }
-  }, []);
+  // Permission name → id. Only permissions known by the server can be chosen.
+  const [permissionIds, setPermissionIds] = useState({});
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await api.list("roles", { perPage: 100 });
+      const [res, permissions] = await Promise.all([api.list("roles", { perPage: 500 }), api.permissions()]);
+      setPermissionIds(Object.fromEntries(permissions.map((p) => [p.name, p.id])));
       setRoles(res.data);
       setSelectedId((id) => (id && res.data.some((r) => r.id === id) ? id : res.data[0]?.id ?? null));
     } catch (e) {
@@ -72,18 +61,12 @@ export default function RolesPage() {
 
   useEffect(() => {
     load();
-    loadPermissions();
-  }, [load, loadPermissions]);
+  }, [load]);
 
   const selected = roles.find((r) => r.id === selectedId);
   useEffect(() => {
     setPerms(selected?.permissions || []);
     setDirty(false);
-    if (selected?.permissions?.length && selected?.permission_ids?.length && Object.keys(permNameToId).length === 0) {
-      const map = {};
-      selected.permissions.forEach((name, i) => { if (selected.permission_ids[i] != null) map[name] = selected.permission_ids[i]; });
-      setPermNameToId((prev) => ({ ...prev, ...map }));
-    }
   }, [selectedId, roles]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const canUpdate = can("roles.update");
@@ -100,24 +83,19 @@ export default function RolesPage() {
     setDirty(true);
   };
   const setAll = (on) => {
-    setPerms(on ? [...ALL_PERMISSIONS] : []);
+    setPerms(on ? ALL_PERMISSIONS.filter((p) => permissionIds[p]) : []);
     setDirty(true);
   };
 
   const save = async () => {
     setSaving(true);
     try {
-      const hasMapping = Object.keys(permNameToId).length > 0;
-      const permissionIds = hasMapping ? perms.map((name) => permNameToId[name]).filter(Boolean) : null;
-      const payload = { name: selected.name };
-      if (permissionIds !== null) payload.permission_ids = permissionIds;
-      const updated = await api.update("roles", selected.id, payload);
+      const updated = await api.update("roles", selected.id, { name: selected.name, permission_ids: perms.map((name) => permissionIds[name]).filter(Boolean) });
       setRoles((rs) => rs.map((r) => (r.id === updated.id ? updated : r)));
       toast.success(t("roles.saved"));
       if (user?.role?.id === updated.id) setUser((u) => ({ ...u, permissions: updated.permissions }));
     } catch (err) {
-      const msg = err?.errors ? Object.values(err.errors).flat().join(". ") : null;
-      toast.error(msg || t(errorKey(err)));
+      toast.error(errorMessage(err, t), { duration: 8000 });
     } finally {
       setSaving(false);
     }
@@ -132,7 +110,8 @@ export default function RolesPage() {
       setSelectedId(null);
       load();
     } catch (err) {
-      toast.error(t(errorKey(err)));
+      setDeleting(null);
+      toast.error(errorMessage(err, t), { duration: 8000 });
     } finally {
       setBusy(false);
     }
@@ -190,7 +169,7 @@ export default function RolesPage() {
 
       {error ? (
         <Card>
-          <ErrorState onRetry={load} />
+          <ErrorState error={error} onRetry={load} />
         </Card>
       ) : (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[320px_minmax(0,1fr)]">

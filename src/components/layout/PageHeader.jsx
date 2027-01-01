@@ -15,7 +15,7 @@ export function Breadcrumb({ items, className }) {
     else if (nav) list = [{ label: t("nav.dashboard"), icon: Home }];
   }
   return (
-    <nav aria-label="Breadcrumb" className={className}>
+    <nav aria-label={t("nav.breadcrumb")} className={className}>
       <ol className="flex items-center gap-1.5 text-sm">
         {list.map((item, i) => {
           const last = i === list.length - 1;

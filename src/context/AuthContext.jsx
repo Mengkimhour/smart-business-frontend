@@ -26,29 +26,43 @@ export function normalizeUser(raw) {
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [initializing, setInitializing] = useState(true);
+  // The saved session could not be checked (no connection or a server fault)
+  const [restoreError, setRestoreError] = useState(null);
   const toast = useToast();
   const { t } = useI18n();
   const userRef = useRef(null);
   userRef.current = user;
 
-  // Restore session
-  useEffect(() => {
-    let active = true;
-    (async () => {
-      if (tokenStore.get()) {
-        try {
-          const me = await api.me();
-          if (active) setUser(normalizeUser(me));
-        } catch {
-          tokenStore.clear();
-        }
-      }
-      if (active) setInitializing(false);
-    })();
-    return () => {
-      active = false;
-    };
+  /** Open the session of a user: saved preferences first, then the app. */
+  const startSession = useCallback(async (raw) => {
+    const next = normalizeUser(raw);
+    await hydratePreferences(next?.id);
+    setRestoreError(null);
+    setUser(next);
+    return next;
   }, []);
+
+  // Restore session. Only a refused token (401) signs the user out.
+  const restore = useCallback(async () => {
+    if (!tokenStore.get()) {
+      setInitializing(false);
+      return;
+    }
+    setInitializing(true);
+    try {
+      await startSession(await api.me());
+    } catch (error) {
+      if (error?.status === 401) {
+        tokenStore.clear();
+        setRestoreError(null);
+      } else setRestoreError(error);
+    }
+    setInitializing(false);
+  }, [startSession]);
+
+  useEffect(() => {
+    restore();
+  }, [restore]);
 
   // Global 401 handling (session expiry)
   useEffect(() => {
@@ -64,14 +78,17 @@ export function AuthProvider({ children }) {
 
   const login = useCallback(async (credentials) => {
     const result = await api.login(credentials);
-    await hydratePreferences();
-    setUser(normalizeUser(result.user));
-    return result.user;
-  }, []);
+    return startSession(result.user);
+  }, [startSession]);
 
   const logout = useCallback(async () => {
     setUser(null);
-    await api.logout();
+    setRestoreError(null);
+    try {
+      await api.logout();
+    } catch {
+      /* The token is removed from this device also when the server does not answer. */
+    }
   }, []);
 
   const can = useCallback(
@@ -89,8 +106,8 @@ export function AuthProvider({ children }) {
   }, [user?.id]);
 
   const value = useMemo(
-    () => ({ user, setUser, initializing, isAuthenticated: !!user, login, logout, can }),
-    [user, initializing, login, logout, can]
+    () => ({ user, setUser, initializing, restoreError, restore, startSession, isAuthenticated: !!user, login, logout, can }),
+    [user, initializing, restoreError, restore, startSession, login, logout, can]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

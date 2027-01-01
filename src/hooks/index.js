@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { syncPreference } from "../services/preferences.js";
 
 /** Debounce a changing value. */
 export function useDebounce(value, delay = 300) {
@@ -94,14 +95,19 @@ export function useAsync(fn, deps = [], { immediate = true } = {}) {
   const fnRef = useRef(fn);
   fnRef.current = fn;
 
+  const lastRun = useRef(0);
+
   const run = useCallback(async () => {
+    // A slow answer for an old filter must not replace the answer for the new one
+    const id = ++lastRun.current;
+    const current = () => mounted.current && id === lastRun.current;
     setState((s) => ({ ...s, loading: true, error: null }));
     try {
       const data = await fnRef.current();
-      if (mounted.current) setState({ data, loading: false, error: null });
+      if (current()) setState({ data, loading: false, error: null });
       return data;
     } catch (error) {
-      if (mounted.current) setState((s) => ({ ...s, loading: false, error }));
+      if (current()) setState((s) => ({ ...s, loading: false, error }));
       return null;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -140,4 +146,19 @@ export function useEscape(handler, enabled = true) {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [handler, enabled]);
+}
+
+/**
+ * Save a per-user preference on the server when the user changes it. Opening a page
+ * never writes, so an empty browser cannot replace the settings of another device.
+ */
+export function usePreferenceSync(key, value, enabled) {
+  const last = useRef(null);
+  useEffect(() => {
+    const text = JSON.stringify(value);
+    const previous = last.current;
+    last.current = { key, text };
+    if (!previous || previous.key !== key || previous.text === text) return;
+    if (enabled) syncPreference(key, value);
+  }, [key, value, enabled]);
 }

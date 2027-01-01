@@ -37,6 +37,8 @@ export const DASHBOARD_CARDS = [
   { id: "inventoryValue", labelKey: "dashboard.inventoryValue", icon: "Boxes", tone: "primary", kind: "currency", kpi: "inventoryValue" },
   { id: "lowStock", labelKey: "dashboard.lowStock", icon: "AlertTriangle", tone: "warning", kind: "number", kpi: "lowStock", link: "/inventory?stock_status=low_stock", permission: "inventory.view" },
   { id: "grossProfit", labelKey: "dashboard.grossProfit", icon: "TrendingUp", tone: "success", kind: "currency", kpi: "grossProfit", defaultHidden: true },
+  { id: "tax", labelKey: "reports.taxCollected", icon: "Percent", tone: "neutral", kind: "currency", kpi: "tax", defaultHidden: true },
+  { id: "refunds", labelKey: "reports.refunds", icon: "Receipt", tone: "danger", kind: "currency", kpi: "refunds", defaultHidden: true },
   { id: "itemsSold", labelKey: "dashboard.itemsSold", icon: "Package", tone: "info", kind: "number", kpi: "itemsSold", defaultHidden: true },
 ];
 

@@ -1,9 +1,13 @@
-import { useMemo } from "react";
-import { UserCog, Phone } from "lucide-react";
+import { useMemo, useState } from "react";
+import { MailPlus, UserCog, Phone } from "lucide-react";
 import { useAuth } from "../context/AuthContext.jsx";
 import { ResourcePage } from "../components/data-display/ResourcePage.jsx";
 import { StatusBadge } from "../components/data-display/StatusBadge.jsx";
-import { Avatar, Badge } from "../components/ui/index.js";
+import { InvitationsDialog } from "../components/users/InvitationsDialog.jsx";
+import { USE_MOCK } from "../services/api.js";
+import { useI18n } from "../i18n/index.jsx";
+import { Avatar, Badge, Button } from "../components/ui/index.js";
+import { MIN_PASSWORD } from "../config/security.js";
 
 const STATUS_OPTIONS = [
   { value: "active", labelKey: "status.active" },
@@ -11,7 +15,9 @@ const STATUS_OPTIONS = [
 ];
 
 export default function UsersPage() {
-  const { user } = useAuth();
+  const { t } = useI18n();
+  const { user, can } = useAuth();
+  const [inviting, setInviting] = useState(false);
 
   const config = useMemo(
     () => ({
@@ -77,7 +83,7 @@ export default function UsersPage() {
               { name: "role_id", labelKey: "common.role", type: "select", optionsFrom: "roles", required: true },
               { name: "branch_id", labelKey: "common.branch", type: "select", optionsFrom: "branches" },
               { name: "status", labelKey: "common.status", type: "select", options: STATUS_OPTIONS, required: true },
-              { name: "password", labelKey: "common.password", type: "password", required: (mode) => mode === "create", minLength: 6, hintKey: "users.passwordHint" },
+              { name: "password", labelKey: "common.password", type: "password", required: (mode) => mode === "create", minLength: MIN_PASSWORD, hintKey: "users.passwordHint" },
               { name: "password_confirmation", labelKey: "users.confirmPassword", type: "password", transient: true, required: (mode) => mode === "create" },
             ],
           },
@@ -87,5 +93,19 @@ export default function UsersPage() {
     [user?.id]
   );
 
-  return <ResourcePage config={config} />;
+  const canInvite = !USE_MOCK && can(["invitations.create", "users.create"]);
+
+  return (
+    <>
+      <ResourcePage
+        config={config}
+        headerActions={canInvite && (
+          <Button variant="outline" leftIcon={MailPlus} onClick={() => setInviting(true)}>
+            {t("invitations.title")}
+          </Button>
+        )}
+      />
+      {inviting && <InvitationsDialog onClose={() => setInviting(false)} />}
+    </>
+  );
 }

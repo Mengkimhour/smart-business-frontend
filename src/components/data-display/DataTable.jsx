@@ -90,7 +90,7 @@ export function DataTable({
   const isHighlighted = (id) => highlightId !== null && highlightId !== undefined && String(id) === String(highlightId);
   const HIGHLIGHT = "bg-success-light/60 transition-colors duration-1000";
 
-  if (error) return <ErrorState onRetry={onRetry} />;
+  if (error) return <ErrorState error={error} onRetry={onRetry} />;
   if (loading && data.length === 0) return view === "cards" ? <CardGridSkeleton /> : <TableSkeleton rows={skeletonRows} cols={Math.min(visible.length + 1, 6)} />;
   if (!loading && data.length === 0) return emptyState || <EmptyState title={t("common.noResults")} description={t("common.noResultsHint")} />;
 

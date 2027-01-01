@@ -1,15 +1,15 @@
-import { useCallback, useEffect, useMemo } from "react";
-import { useLocalStorage } from "./index.js";
+import { useCallback, useMemo } from "react";
+import { useLocalStorage, usePreferenceSync } from "./index.js";
 import { CARD_IDS, DEFAULT_DASHBOARD_LAYOUT } from "../config/dashboardCards.js";
-import { syncPreference } from "../services/preferences.js";
 
 function normalize(raw) {
   const src = raw && typeof raw === "object" ? raw : DEFAULT_DASHBOARD_LAYOUT;
   const order = Array.isArray(src.order) ? src.order.filter((k) => CARD_IDS.includes(k)) : [];
-  CARD_IDS.forEach((k) => {
-    if (!order.includes(k)) order.push(k);
-  });
-  const hidden = (Array.isArray(src.hidden) ? src.hidden : DEFAULT_DASHBOARD_LAYOUT.hidden).filter((k) => CARD_IDS.includes(k));
+  // Cards that are newer than the saved layout: optional ones stay hidden
+  const added = CARD_IDS.filter((k) => !order.includes(k));
+  order.push(...added);
+  const saved = Array.isArray(src.hidden) ? [...src.hidden, ...added.filter((k) => order.length > added.length && DEFAULT_DASHBOARD_LAYOUT.hidden.includes(k))] : DEFAULT_DASHBOARD_LAYOUT.hidden;
+  const hidden = CARD_IDS.filter((k) => saved.includes(k));
   const columns = [2, 3, 4].includes(Number(src.columns)) ? Number(src.columns) : 3;
   const styles = src.styles && typeof src.styles === "object" ? src.styles : {};
   const widths = src.widths && typeof src.widths === "object" ? src.widths : {};
@@ -21,9 +21,7 @@ export function useDashboardLayout(userId) {
   const key = `sbs.dashboard.${userId ?? "guest"}`;
   const [stored, setStored] = useLocalStorage(key, null);
   const layout = useMemo(() => normalize(stored), [stored]);
-  useEffect(() => {
-    if (userId) syncPreference(key, stored);
-  }, [key, stored, userId]);
+  usePreferenceSync(key, stored, !!userId);
 
   const patch = useCallback(
     (fn) =>

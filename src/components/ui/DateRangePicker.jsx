@@ -63,7 +63,7 @@ export function DateRangePicker({ value = { key: "last30" }, onChange, size = "s
       <Dropdown
         width={240}
         trigger={
-          <Button variant="outline" size={size} leftIcon={Calendar} rightIcon={ChevronDown} className={cn("max-w-full", className)} aria-label={t("common.dateRange")}>
+          <Button variant="outline" size={size} leftIcon={Calendar} rightIcon={ChevronDown} className={cn("max-w-full", className)} aria-label={`${t("common.dateRange")}: ${rangeLabel(value, t, fmt)}`}>
             <span className="truncate">{rangeLabel(value, t, fmt)}</span>
           </Button>
         }

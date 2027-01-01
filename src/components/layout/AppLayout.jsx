@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { cn } from "../../utils/cn.js";
+import { useI18n } from "../../i18n/index.jsx";
 import { useLocalStorage } from "../../hooks/index.js";
 import { Sidebar } from "./Sidebar.jsx";
 import { Navbar } from "./Navbar.jsx";
@@ -14,6 +15,7 @@ export function AppLayout() {
   const [collapsed, setCollapsed] = useLocalStorage("sbs.sidebar.collapsed", false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const location = useLocation();
+  const { t } = useI18n();
   const isDesktop = useMediaQuery("(min-width: 1024px)");
   const { theme, cssVars } = useLayoutTheme();
   const sidebarWidth = theme.sidebar.width;
@@ -25,7 +27,7 @@ export function AppLayout() {
   return (
     <div className="min-h-screen bg-background" style={cssVars}>
         <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-primary focus:px-3 focus:py-2 focus:text-sm focus:text-white">
-          Skip to content
+          {t("common.skipToContent")}
         </a>
         <Sidebar collapsed={collapsed} onToggleCollapse={() => setCollapsed((c) => !c)} mobileOpen={mobileOpen} onMobileClose={() => setMobileOpen(false)} />
         <div style={{ paddingLeft: isDesktop ? (collapsed ? theme.sidebar.collapsedWidth : sidebarWidth) : 0 }} className={cn("flex min-h-screen flex-col transition-[padding] duration-[280ms] ease-[cubic-bezier(0.16,1,0.3,1)]")}>

@@ -35,7 +35,7 @@ export function Pagination({ page = 1, perPage = 10, total = 0, onPageChange, on
           </label>
         )}
       </div>
-      <nav className="flex items-center justify-center gap-1 sm:justify-end" aria-label="Pagination">
+      <nav className="flex items-center justify-center gap-1 sm:justify-end" aria-label={t("common.pagination")}>
         <Button variant="outline" size="sm" icon onClick={() => onPageChange(page - 1)} disabled={page <= 1} aria-label={t("common.previous")}>
           <ChevronLeft className="h-4 w-4" />
         </Button>

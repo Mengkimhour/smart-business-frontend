@@ -3,12 +3,13 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Mail, Lock, CheckCircle2 } from "lucide-react";
 import { useI18n } from "../../i18n/index.jsx";
 import { useSettings } from "../../context/SettingsContext.jsx";
-import { api, errorKey } from "../../services/api.js";
+import { MIN_PASSWORD } from "../../config/security.js";
+import { api, errorMessage } from "../../services/api.js";
 import { Button, Field, Input, Alert, useToast } from "../../components/ui/index.js";
 import { BrandMark } from "../../components/layout/Brand.jsx";
 import { LanguageSwitcher, ThemeToggle } from "../../components/layout/Navbar.jsx";
 
-function AuthShell({ title, subtitle, children }) {
+export function AuthShell({ title, subtitle, children }) {
   const { t } = useI18n();
   const { settings } = useSettings();
   return (
@@ -59,7 +60,7 @@ export function ForgotPasswordPage() {
       await api.forgotPassword({ email: email.trim() });
       setSent(true);
     } catch (err) {
-      setError(t(errorKey(err)));
+      setError(errorMessage(err, t));
     } finally {
       setLoading(false);
     }
@@ -101,7 +102,7 @@ export function ResetPasswordPage() {
     e.preventDefault();
     const errs = {};
     if (!/^\S+@\S+\.\S+$/.test(form.email)) errs.email = t("validation.email");
-    if (form.password.length < 6) errs.password = t("validation.minLength", { min: 6 });
+    if (form.password.length < MIN_PASSWORD) errs.password = t("validation.minLength", { min: MIN_PASSWORD });
     if (form.password !== form.confirm) errs.confirm = t("validation.passwordMatch");
     setErrors(errs);
     if (Object.keys(errs).length) return;
@@ -112,7 +113,7 @@ export function ResetPasswordPage() {
       toast.success(t("auth.passwordReset"));
       setTimeout(() => navigate("/login", { replace: true }), 1200);
     } catch (err) {
-      setErrors({ form: t(errorKey(err)) });
+      setErrors({ form: errorMessage(err, t) });
     } finally {
       setLoading(false);
     }
