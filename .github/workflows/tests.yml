@@ -1,11 +1,16 @@
-name: Tests
+name: Frontend
 
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   checks:
@@ -14,12 +19,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm }
+        with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npm run lint
       - run: npm test
       - run: npm run build
       - run: npm audit --omit=dev --audit-level=high
+
+  # nginx with the finished page
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f docker/Dockerfile -t sbs-web:test .
+      - name: nginx accepts the settings with and without HTTPS
+        run: |
+          mkdir -p "$RUNNER_TEMP/tls/live/shop.test"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=shop.test \
+            -keyout "$RUNNER_TEMP/tls/live/shop.test/privkey.pem" -out "$RUNNER_TEMP/tls/live/shop.test/fullchain.pem"
+          docker run --rm -e SBS_DOMAIN=shop.test -e SBS_TLS=off sbs-web:test nginx -t
+          docker run --rm -e SBS_DOMAIN=shop.test -e SBS_TLS=on -v "$RUNNER_TEMP/tls:/etc/letsencrypt:ro" sbs-web:test nginx -t
 
   # The real page with the real Laravel API and a real PostgreSQL
   browser:
@@ -60,9 +80,9 @@ jobs:
           token: ${{ secrets.BACKEND_REPO_TOKEN || github.token }}
           path: backend
       - uses: shivammathur/setup-php@v2
-        with: { php-version: '8.4', extensions: 'pdo_pgsql, mbstring, intl, gd, bcmath', coverage: none }
+        with: { php-version: '8.5', extensions: 'pdo_pgsql, mbstring, intl, gd, bcmath, zip', coverage: none }
       - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm, cache-dependency-path: frontend/package-lock.json }
+        with: { node-version: 24, cache: npm, cache-dependency-path: frontend/package-lock.json }
 
       - name: Passwords that exist only in this run
         run: |
